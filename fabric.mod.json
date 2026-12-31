@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "golyb_cheat",
+  "version": "1.0.0",
+  "name": "Golyb Cheat (не чит)",
+  "description": "Виглядає як чит, але все працює не так!",
+  "authors": [
+    "golyb_mivina"
+  ],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.golyb.cheat.GolybCheatClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
