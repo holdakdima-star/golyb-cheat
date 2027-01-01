@@ -28,11 +28,12 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Random;
 
 public class GolybCheatClient implements ClientModInitializer {
     private static final String MOD_TITLE = "GolybCheat";
-    private static final String MOD_VERSION = "1.0";
+    private static final String MOD_VERSION = "1.1";
     private static final String MC_LABEL = "1.21.11";
     private static final String[] CATEGORIES = {
         "Misc", "Movement", "Render", "Player", "Combat", "World"
@@ -46,6 +47,33 @@ public class GolybCheatClient implements ClientModInitializer {
     private static final String[] XRAY_BADGES = { "C+R", "COAL", "RED", "AIR" };
     private static final int[] XRAY_BADGE_COLORS = { 0xFF55FFC8, 0xFFD2E2F5, 0xFFFF4D6D, 0xFFB8A2E8 };
 
+    private static final String[] PIGEON_JOKES = {
+        "Які чити? Це просто крила виросли!",
+        "Голуб не краде алмази, голуб шукає батон.",
+        "Секрет успіху: курс-курс і втікай від кота.",
+        "Мій X-Ray бачить лише крихти та вугілля!",
+        "Адмін, не бань — я тестую кнопку F3!",
+        "Поки інші б'ються, я дивлюся на хмари."
+    };
+    private static final String[] SPAM_LINES = {
+        "§d[GolybCheat] §fКурли-курли, хто має хліб?",
+        "§b[GolybCheat] §fЛокальний спам працює на 1000%!",
+        "§a[GolybCheat] §fЦе бачиш тільки ти, сервер спить.",
+        "§e[GolybCheat] §fНатисни Right Shift і спробуй $mega!"
+    };
+    private static final String[] PREFIX_TIPS = {
+        "Current prefix is: \"$\" ($help)",
+        "Спробуй: $mega або $xray coal",
+        "Напиши: $pigeon або $boom",
+        "Сліпота 1000%: $fullbright"
+    };
+    private static final String[] MEME_PINGS = {
+        "999999", "-1", "1 (NASA)", "777", "404", "1337"
+    };
+    private static final String[] MATRIX_CHARS = {
+        "0", "1", "7", "9", "G", "L", "B", "C", "X", "R", "$", "#"
+    };
+
     private static final int SCAN_RADIUS_XZ = 18;
     private static final int SCAN_RADIUS_Y = 12;
     private static final int MAX_STORED_ORES = 80;
@@ -56,6 +84,12 @@ public class GolybCheatClient implements ClientModInitializer {
     private static final boolean[] COLLAPSED = new boolean[CATEGORIES.length];
     private static final float[] COL_EXPAND = new float[CATEGORIES.length];
     private static final List<OrePoint> SCANNED_ORES = new ArrayList<>();
+
+    // Анімовані HUD-об'єкти
+    private static final List<ConfettiPiece> CONFETTI = new ArrayList<>();
+    private static final List<MatrixDrop> MATRIX_DROPS = new ArrayList<>();
+    private static final List<FlyingSprite> HUD_SPRITES = new ArrayList<>();
+    private static final List<FloatingPopup> POPUPS = new ArrayList<>();
     private static final Random RANDOM = new Random();
 
     private static KeyBinding openGuiKey;
@@ -65,12 +99,24 @@ public class GolybCheatClient implements ClientModInitializer {
     private static int xrayMode = 0; // 0 = C+R, 1 = Coal, 2 = Redstone, 3 = Air joke
     private static int coalCount = 0;
     private static int redstoneCount = 0;
+    private static int wingJumpCount = 0;
+    private static int hotbarWaveSlot = 0;
+    private static int hotbarWaveDir = 1;
+    private static int buildPercent = 0;
+    private static float fakeSpeedVal = 12.0f;
+    private static int fakeCpsVal = 12;
+    private static String safeBelowText = "Невідомо";
+    private static int safeBelowDist = 0;
 
     private static long lastHudFrameNs = System.nanoTime();
     private static String toastText = "";
     private static int toastColor = 0xFF55FFC8;
     private static float toastTimer = 0f;
-    private static float toastMaxTime = 2.2f;
+    private static final float TOAST_MAX_TIME = 2.4f;
+
+    private static String consoleOutput = "Введи $help або натисни кнопку нижче!";
+    private static int consoleOutputColor = 0xFF7BE8FF;
+    private static float globalShakeTimer = 0f;
 
     @Override
     public void onInitializeClient() {
@@ -78,6 +124,7 @@ public class GolybCheatClient implements ClientModInitializer {
             COL_EXPAND[i] = 1f;
         }
         initModules();
+        initMatrixDrops();
 
         openGuiKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
             "key.golyb_cheat.menu",
@@ -127,7 +174,7 @@ public class GolybCheatClient implements ClientModInitializer {
             }
 
             tickCounter++;
-            runTrollEffects(client);
+            runActiveEffects(client);
         });
 
         HudRenderCallback.EVENT.register((context, tickCounterArg) -> {
@@ -143,6 +190,9 @@ public class GolybCheatClient implements ClientModInitializer {
 
             if (toastTimer > 0f) {
                 toastTimer = Math.max(0f, toastTimer - dt);
+            }
+            if (globalShakeTimer > 0f) {
+                globalShakeTimer = Math.max(0f, globalShakeTimer - dt);
             }
 
             for (ModEntry mod : MODS) {
@@ -161,29 +211,122 @@ public class GolybCheatClient implements ClientModInitializer {
             int sw = context.getScaledWindowWidth();
             int sh = context.getScaledWindowHeight();
             TextRenderer tr = client.textRenderer;
+            boolean disco = isEnabled("DiscoHud");
 
-            // Декоративна неонова рамка по кутках екрана при TrailGlow
-            if (isEnabled("TrailGlow")) {
-                drawCornerGlow(context, sw, sh, timeSec);
+            // Повноекранні фонові ефекти
+            if (isEnabled("RainbowFog")) {
+                int r1 = hsbToArgb((timeSec * 0.18f) % 1f, 0.75f, 1f, 52);
+                int r2 = hsbToArgb((timeSec * 0.18f + 0.42f) % 1f, 0.75f, 1f, 60);
+                context.fillGradient(0, 0, sw, sh, r1, r2);
+            }
+            if (isEnabled("NightVision")) {
+                renderNightVision(context, tr, sw, sh, timeSec);
+            }
+            if (isEnabled("MatrixRain")) {
+                renderMatrixRain(context, tr, sw, sh, dt);
+            }
+            if (isEnabled("DrunkWalk")) {
+                renderDrunkVignette(context, sw, sh, timeSec);
+            }
+            if (isEnabled("FakeSpeed")) {
+                renderSpeedEffect(context, tr, sw, sh, timeSec);
+            }
+            if (isEnabled("BowPrank")) {
+                renderSniperScope(context, client, tr, sw, sh, timeSec);
+            }
+            if (isEnabled("ZoomLabel")) {
+                renderCameraFrame(context, client, tr, sw, sh, timeSec);
+            }
+            if (isEnabled("TrailGlow") || disco) {
+                drawCornerGlow(context, sw, sh, disco ? timeSec * 3.5f : timeSec);
+            }
+            if (isEnabled("PanicShake") || globalShakeTimer > 0f) {
+                int pulse = (int) (90 + 80 * Math.abs(Math.sin(timeSec * 18.0)));
+                drawThickBorder(context, 0, 0, sw, sh, 4, withAlpha(0xFF2B4E, pulse));
             }
 
-            // 3D -> 2D підсвітка руди крізь стіни (тільки вугілля/редстоун)
+            // 3D -> 2D підсвітка руди крізь стіни
             if (isEnabled("Xray") && xrayMode != 3 && client.world != null) {
                 renderOreEsp(context, client, tr, sw, sh, timeSec);
             }
 
-            // Анімований радар руди
+            // Анімації по центру екрана (бойові та приціл)
+            if (isEnabled("LaserEyes")) {
+                renderLaserEyes(context, sw, sh, timeSec);
+            }
+            if (isEnabled("Fly")) {
+                renderPigeonWings(context, sw, sh, timeSec);
+            }
+            if (isEnabled("Crosshair") || isEnabled("KillAura")) {
+                renderCustomCrosshair(context, sw, sh, timeSec, isEnabled("KillAura"));
+            }
+            if (isEnabled("PigeonGuard")) {
+                renderPigeonGuard(context, sw, sh, timeSec);
+            }
+            if (isEnabled("FakeCPS")) {
+                renderFakeCps(context, tr, sw, sh, timeSec);
+            }
+
+            // Динамічні спрайти: конфетті, голуби, хліб, пір'я, попапи
+            updateAndRenderConfetti(context, sw, sh, dt);
+            updateAndRenderHudSprites(context, sw, sh, dt, timeSec);
+            updateAndRenderPopups(context, tr, dt);
+
+            // Картки HUD
+            renderWatermark(context, client, tr, timeSec, disco);
+            renderArrayList(context, tr, sw, sh, timeSec, disco);
+
+            int leftY = 26;
+            if (isEnabled("SkinFlex")) {
+                leftY = renderSkinFlexCard(context, client, tr, 6, leftY, timeSec);
+            }
+            if (isEnabled("CloudWatch")) {
+                leftY = renderCloudWatch(context, client, tr, 6, leftY, timeSec);
+            }
+            if (isEnabled("SunCheck")) {
+                renderSunCheck(context, client, tr, 6, leftY, timeSec);
+            }
+
+            int centerTopY = 6;
+            if (isEnabled("AntiSleep")) {
+                centerTopY = renderAntiSleepBanner(context, tr, sw, centerTopY, timeSec);
+            }
+            if (isEnabled("SafePigeon")) {
+                centerTopY = renderSafePigeonBar(context, tr, sw, centerTopY, timeSec);
+            }
+            if (isEnabled("FakeBuild")) {
+                renderFakeBuildBar(context, tr, sw, centerTopY, timeSec);
+            }
+
+            if (isEnabled("HeadBang")) {
+                renderHeadBangVisualizer(context, tr, sw, sh, timeSec);
+            }
+            if (isEnabled("FakeGodMode")) {
+                renderFakeGodBar(context, tr, sw, sh, timeSec);
+            }
+            if (isEnabled("SpinBot")) {
+                renderSpinCompass(context, client, tr, sw, sh, timeSec);
+            }
+            if (isEnabled("FakePrefix")) {
+                renderFakePrefix(context, tr, sh, timeSec);
+            }
+            if (isEnabled("CoordsHud")) {
+                renderCoordsHud(context, client, tr, sh, timeSec);
+            }
+
             if ((isEnabled("Xray") || isEnabled("OreRadar")) && client.world != null) {
                 renderOreRadar(context, client, tr, sw, sh, timeSec);
             }
 
-            // Анімована верхня ліва плашка (Watermark)
-            renderWatermark(context, client, tr, timeSec);
+            // FULLBRIGHT: весь екран чисто білий фон (за запитом користувача)
+            // Автоматично ховається при відкритому ClickGUI, щоб зручно вимкнути
+            if (isEnabled("Fullbright")) {
+                context.fill(0, 0, sw, sh, 0xFFFFFFFF);
+                String hint = "Fullbright: БІЛИЙ ЕКРАН  •  Натисни Right Shift, щоб вимкнути";
+                context.drawCenteredTextWithShadow(tr, hint, sw / 2, sh - 12, 0xFFB0B0B0);
+            }
 
-            // Анімований список активних модулів справа (ArrayList)
-            renderArrayList(context, tr, sw, timeSec);
-
-            // Анімоване спливаюче сповіщення (Toast)
+            // Сповіщення про перемикання показується поверх усього
             if (toastTimer > 0f && !toastText.isEmpty()) {
                 renderToast(context, tr, sw, sh, timeSec);
             }
@@ -193,46 +336,80 @@ public class GolybCheatClient implements ClientModInitializer {
     private static void initModules() {
         MODS.clear();
 
-        // Misc
-        addMod("Misc", "PigeonSound", "Видає локальний жарт про голуба в нижньому рядку");
-        addMod("Misc", "FakePrefix", "Показує стильну підказку команд меню");
-        addMod("Misc", "MemePing", "Додає живий індикатор пінгу та FPS у шапці");
-        addMod("Misc", "AutoJoke", "Локально підкидає смішні повідомлення лише тобі");
+        // Misc (7)
+        addMod("Misc", "PigeonSound", "Запускає літаючих голубів і курликання в рядок");
+        addMod("Misc", "FakePrefix", "Показує ретро-підказки команд із префіксом $");
+        addMod("Misc", "MemePing", "Замінює пінг у шапці на мемні числа");
+        addMod("Misc", "AutoJoke", "Пише тобі в чат свіжі жарти про голубів");
+        addMod("Misc", "DiscoHud", "Вмикає швидку диско-підсвітку всього HUD");
+        addMod("Misc", "Spammer", "Локально спамить мемними повідомленнями в чат");
+        addMod("Misc", "Confetti", "Запускає райдужний дощ конфетті на екран");
 
-        // Movement
-        addMod("Movement", "Fly", "Жартівливо підстрибує й киває головою як голуб");
-        addMod("Movement", "FakeSpeed", "Лише робить вигляд, що ти швидкий голуб");
-        addMod("Movement", "SafePigeon", "Нагадує обережно ходити по краю блоків");
-        addMod("Movement", "WingJump", "Імітує змахи крил під час стрибків");
+        // Movement (7)
+        addMod("Movement", "Fly", "Підстрибує, киває й малює крила голуба по боках");
+        addMod("Movement", "FakeSpeed", "Додає лінії швидкості й шалений спідометр");
+        addMod("Movement", "SafePigeon", "Показує, який блок і як глибоко під ногами");
+        addMod("Movement", "WingJump", "Сам підстрибує на землі й рахує стрибки");
+        addMod("Movement", "HeadBang", "Киває головою під фонк + еквалайзер BPM");
+        addMod("Movement", "SpinBot", "Крутить камеру по колу + малює компас");
+        addMod("Movement", "DrunkWalk", "Хитає камеру хвилями + фіолетова димка");
 
-        // Render
-        addMod("Render", "Xray", "Підсвічує крізь стіни вугілля/редстоун + вмикає радар");
-        addMod("Render", "XrayMode", "Клік — перемкнути: C+R / Coal / Red / Air");
-        addMod("Render", "OreRadar", "Показує окремий анімований радар руди в кутку");
-        addMod("Render", "TrailGlow", "Додає неонову райдужну рамку по кутах екрана");
-        addMod("Render", "Fullbright", "Декоративний статус для яскравого настрою");
+        // Render (7)
+        addMod("Render", "Fullbright", "Заливає ВЕСЬ екран чисто білим фоном");
+        addMod("Render", "Xray", "Підсвічує крізь стіни вугілля/редстоун + радар");
+        addMod("Render", "XrayMode", "Клік — змінити: C+R / COAL / RED / AIR");
+        addMod("Render", "OreRadar", "Окремий анімований радар руди у кутку");
+        addMod("Render", "TrailGlow", "Неонові райдужні кутки по периметру екрана");
+        addMod("Render", "NightVision", "Зелений візор приладу нічного бачення");
+        addMod("Render", "Crosshair", "Обертовий RGB-приціл у центрі екрана");
 
-        // Player
-        addMod("Player", "AutoTotem", "Випадково перемикає слот хотбара у пошуках тотема");
-        addMod("Player", "AutoBread", "Нагадує не забувати про перекус батоном");
-        addMod("Player", "AntiSleep", "Локально нагадує, що вже час відпочити");
-        addMod("Player", "SkinFlex", "Чисто косметичний статус для скріншота");
+        // Player (7)
+        addMod("Player", "AutoTotem", "Випадково шукає тотем по всіх слотах хотбара");
+        addMod("Player", "AutoBread", "Запускає літаючі батони й нагадує перекусити");
+        addMod("Player", "AntiSleep", "Неоновий банер із часом: «Ще 5 хвилин!»");
+        addMod("Player", "SkinFlex", "Стильна картка твого ніку з живим голубом");
+        addMod("Player", "FakeGodMode", "Малює фейковий бар HP: 999999 / 999999");
+        addMod("Player", "PanicShake", "Трясе камеру й блимає червоною рамкою");
+        addMod("Player", "HotbarWave", "Робить плавну хвилю вибору слотів хотбара");
 
-        // Combat
-        addMod("Combat", "KillAura", "Крутить камеру, махає рукою і чесно вибачається");
-        addMod("Combat", "NoCrit", "Урочисто промахується по повітрю");
-        addMod("Combat", "PigeonGuard", "Морально підтримує тебе в бою");
-        addMod("Combat", "BowPrank", "Жартівливий пункт без впливу на сервер");
+        // Combat (7)
+        addMod("Combat", "KillAura", "Крутить yaw, махає рукою, малює приціл і вибачається");
+        addMod("Combat", "NoCrit", "Махає руками й кидає на екран «ПРОМАХ! 0.0»");
+        addMod("Combat", "PigeonGuard", "4 піксельні голуби охороняють центр екрана");
+        addMod("Combat", "BowPrank", "Накладає фейковий снайперський приціл");
+        addMod("Combat", "FakeCrits", "Стріляє зірочками «✦ КРИТ!» навколо прицілу");
+        addMod("Combat", "LaserEyes", "Два неонові лазерні промені у центр екрана");
+        addMod("Combat", "FakeCPS", "Показує космічний лічильник кліків CPS");
 
-        // World
-        addMod("World", "CloudWatch", "Стежить за хмарами замість тебе");
-        addMod("World", "FakeBuild", "Демонструє статус у списку модулів");
-        addMod("World", "SunCheck", "Локально перевіряє висоту й час надворі");
-        addMod("World", "ZoomLabel", "Стильна позначка в панелі клієнта");
+        // World (7)
+        addMod("World", "CloudWatch", "Панель неба, висоти Y і плаваючих хмаринок");
+        addMod("World", "FakeBuild", "Прогрес-бар побудови голубиного гнізда");
+        addMod("World", "SunCheck", "Картка сонця або місяця за твоїм часом");
+        addMod("World", "ZoomLabel", "Рамка кінокамери [REC ●] і ZOOM: 4.0x");
+        addMod("World", "CoordsHud", "Неонові координати X/Y/Z і напрямок світу");
+        addMod("World", "RainbowFog", "Плавна райдужна димка на весь екран");
+        addMod("World", "MatrixRain", "Зелений цифровий дощ у стилі Матриці");
+    }
+
+    private static void initMatrixDrops() {
+        MATRIX_DROPS.clear();
+        for (int i = 0; i < 42; i++) {
+            MATRIX_DROPS.add(new MatrixDrop(RANDOM.nextFloat(), RANDOM.nextFloat(),
+                    0.18f + RANDOM.nextFloat() * 0.35f, RANDOM.nextInt(MATRIX_CHARS.length)));
+        }
     }
 
     private static void addMod(String category, String name, String description) {
         MODS.add(new ModEntry(category, name, description));
+    }
+
+    private static ModEntry findMod(String name) {
+        for (ModEntry mod : MODS) {
+            if (mod.name.equalsIgnoreCase(name)) {
+                return mod;
+            }
+        }
+        return null;
     }
 
     private static boolean isEnabled(String name) {
@@ -247,8 +424,237 @@ public class GolybCheatClient implements ClientModInitializer {
     private static void showToast(String text, int accentColor) {
         toastText = text;
         toastColor = accentColor;
-        toastTimer = toastMaxTime;
+        toastTimer = TOAST_MAX_TIME;
     }
+
+    private static void spawnFlock(int count) {
+        for (int i = 0; i < count; i++) {
+            if (HUD_SPRITES.size() > 26) {
+                HUD_SPRITES.remove(0);
+            }
+            HUD_SPRITES.add(new FlyingSprite(
+                RANDOM.nextBoolean() ? 0 : 2, // голуб або перо
+                -0.05f - i * 0.04f,
+                0.15f + RANDOM.nextFloat() * 0.6f,
+                0.22f + RANDOM.nextFloat() * 0.25f,
+                RANDOM.nextFloat() * 6.28f
+            ));
+        }
+    }
+
+    private static void executeConsoleCommand(String raw, MinecraftClient client) {
+        String clean = raw == null ? "" : raw.trim();
+        if (clean.startsWith("$")) {
+            clean = clean.substring(1).trim();
+        }
+        if (clean.isEmpty()) {
+            return;
+        }
+
+        String lower = clean.toLowerCase(Locale.ROOT);
+        String[] parts = lower.split("\\s+");
+        String cmd = parts[0];
+
+        switch (cmd) {
+            case "help" -> {
+                consoleOutput = "Команди: $all $mega $off $fly $fb $xray [coal|red|both|air] $pigeon $joke $boom $matrix $confetti $coords $fps $reset";
+                consoleOutputColor = 0xFF7BE8FF;
+            }
+            case "list" -> {
+                int on = 0;
+                for (ModEntry m : MODS) {
+                    if (m.enabled) on++;
+                }
+                consoleOutput = "Увімкнено: " + on + " із " + (MODS.size() - 1) + " модулів (плюс XrayMode)";
+                consoleOutputColor = 0xFF55FFC8;
+            }
+            case "off", "clear" -> {
+                for (ModEntry m : MODS) {
+                    m.enabled = false;
+                }
+                consoleOutput = "Усі модулі вимкнено!";
+                consoleOutputColor = 0xFFFF8FAB;
+                showToast("Вимкнено всі модулі", 0xFFFF8FAB);
+            }
+            case "reset" -> {
+                for (ModEntry m : MODS) {
+                    m.enabled = false;
+                }
+                for (int i = 0; i < COLLAPSED.length; i++) {
+                    COLLAPSED[i] = false;
+                }
+                xrayMode = 0;
+                consoleOutput = "Меню, категорії та X-Ray скинуто!";
+                consoleOutputColor = 0xFF55FFC8;
+                showToast("Скидання виконано!", 0xFF55FFC8);
+            }
+            case "mega" -> {
+                String[] pack = {
+                    "Confetti", "MatrixRain", "DiscoHud", "Crosshair",
+                    "LaserEyes", "PigeonGuard", "TrailGlow", "FakeCPS",
+                    "CoordsHud", "SkinFlex", "Xray"
+                };
+                for (String n : pack) {
+                    ModEntry m = findMod(n);
+                    if (m != null) m.enabled = true;
+                }
+                scanCooldown = 0;
+                spawnFlock(5);
+                consoleOutput = "МЕГА-КОМБО АКТИВОВАНО (без білого Fullbright)!";
+                consoleOutputColor = 0xFF55FFC8;
+                showToast("МЕГА-КОМБО УВІМКНЕНО!", 0xFF55FFC8);
+            }
+            case "all" -> {
+                for (ModEntry m : MODS) {
+                    if (m.name.equals("XrayMode") || m.name.equals("Fullbright")
+                            || m.name.equals("SpinBot") || m.name.equals("PanicShake")) {
+                        continue;
+                    }
+                    m.enabled = true;
+                }
+                scanCooldown = 0;
+                consoleOutput = "Увімкнено все (крім Fullbright/SpinBot/PanicShake — їх можна окремо)";
+                consoleOutputColor = 0xFFFFC93C;
+                showToast("Увімкнено майже все!", 0xFFFFC93C);
+            }
+            case "fb", "fullbright", "white" -> {
+                toggleNamed("Fullbright");
+                consoleOutput = "Fullbright (білий екран): " + (isEnabled("Fullbright") ? "ON" : "OFF");
+                consoleOutputColor = 0xFFFFFFFF;
+            }
+            case "fly" -> {
+                toggleNamed("Fly");
+                consoleOutput = "Fly (голубиний): " + (isEnabled("Fly") ? "ON" : "OFF");
+                consoleOutputColor = 0xFF7BE8FF;
+            }
+            case "matrix" -> {
+                toggleNamed("MatrixRain");
+                consoleOutput = "MatrixRain: " + (isEnabled("MatrixRain") ? "ON" : "OFF");
+                consoleOutputColor = 0xFF55FF88;
+            }
+            case "disco" -> {
+                toggleNamed("DiscoHud");
+                consoleOutput = "DiscoHud: " + (isEnabled("DiscoHud") ? "ON" : "OFF");
+                consoleOutputColor = 0xFFFF77E9;
+            }
+            case "confetti" -> {
+                toggleNamed("Confetti");
+                consoleOutput = "Confetti: " + (isEnabled("Confetti") ? "ON" : "OFF");
+                consoleOutputColor = 0xFFFFC93C;
+            }
+            case "radar" -> {
+                toggleNamed("OreRadar");
+                scanCooldown = 0;
+                consoleOutput = "OreRadar: " + (isEnabled("OreRadar") ? "ON" : "OFF");
+                consoleOutputColor = 0xFF55FFC8;
+            }
+            case "coords" -> {
+                toggleNamed("CoordsHud");
+                if (client != null && client.player != null) {
+                    consoleOutput = String.format(Locale.ROOT, "X:%.0f Y:%.0f Z:%.0f | CoordsHud: %s",
+                            client.player.getX(), client.player.getY(), client.player.getZ(),
+                            isEnabled("CoordsHud") ? "ON" : "OFF");
+                } else {
+                    consoleOutput = "CoordsHud: " + (isEnabled("CoordsHud") ? "ON" : "OFF");
+                }
+                consoleOutputColor = 0xFF7BE8FF;
+            }
+            case "xray" -> {
+                ModEntry xray = findMod("Xray");
+                if (parts.length >= 2) {
+                    String modeArg = parts[1];
+                    if (modeArg.startsWith("c")) {
+                        xrayMode = 1;
+                    } else if (modeArg.startsWith("r")) {
+                        xrayMode = 2;
+                    } else if (modeArg.startsWith("a")) {
+                        xrayMode = 3;
+                    } else {
+                        xrayMode = 0;
+                    }
+                    if (xray != null) xray.enabled = true;
+                    scanCooldown = 0;
+                    consoleOutput = "X-Ray увімкнено -> " + XRAY_MODES[xrayMode];
+                    consoleOutputColor = XRAY_BADGE_COLORS[xrayMode];
+                    showToast("X-Ray: " + XRAY_MODES[xrayMode], XRAY_BADGE_COLORS[xrayMode]);
+                } else {
+                    toggleNamed("Xray");
+                    scanCooldown = 0;
+                    consoleOutput = "X-Ray: " + (isEnabled("Xray") ? "ON (" + XRAY_BADGES[xrayMode] + ")" : "OFF");
+                    consoleOutputColor = XRAY_BADGE_COLORS[xrayMode];
+                }
+            }
+            case "pigeon" -> {
+                spawnFlock(8);
+                if (client != null && client.player != null) {
+                    client.player.sendMessage(Text.of("§f[Голуб] §bКУРЛИ-КУРЛИ! Зграя вилетіла!"), false);
+                }
+                consoleOutput = "Випущено 8 бойових голубів!";
+                consoleOutputColor = 0xFF55FFC8;
+                showToast("Зграя голубів запущена!", 0xFF55FFC8);
+            }
+            case "joke" -> {
+                String joke = PIGEON_JOKES[RANDOM.nextInt(PIGEON_JOKES.length)];
+                if (client != null && client.player != null) {
+                    client.player.sendMessage(Text.of("§d[Жарт] §f" + joke), false);
+                }
+                consoleOutput = joke;
+                consoleOutputColor = 0xFFFFC93C;
+            }
+            case "boom" -> {
+                globalShakeTimer = 1.6f;
+                consoleOutput = "БАБАХ!! (Жарт, усе ціле!)";
+                consoleOutputColor = 0xFFFF4D6D;
+                showToast("БАБАХ! (жарт)", 0xFFFF4D6D);
+            }
+            case "fps" -> {
+                int fps = client != null ? client.getCurrentFps() : 0;
+                int ping = client != null ? getPlayerPing(client) : 0;
+                consoleOutput = "FPS: " + fps + "  |  Ping: " + ping + " ms";
+                consoleOutputColor = 0xFF55FFC8;
+            }
+            case "toggle" -> {
+                if (parts.length >= 2) {
+                    ModEntry target = findMod(parts[1]);
+                    if (target != null && !target.name.equals("XrayMode")) {
+                        target.enabled = !target.enabled;
+                        consoleOutput = target.name + " -> " + (target.enabled ? "ON" : "OFF");
+                        consoleOutputColor = target.enabled ? 0xFF55FFC8 : 0xFFFF8FAB;
+                        showToast(target.name + (target.enabled ? " — ON" : " — OFF"), consoleOutputColor);
+                    } else {
+                        consoleOutput = "Модуль не знайдено: " + parts[1];
+                        consoleOutputColor = 0xFFFF4D6D;
+                    }
+                } else {
+                    consoleOutput = "Приклад: $toggle fly";
+                    consoleOutputColor = 0xFFFFC93C;
+                }
+            }
+            default -> {
+                ModEntry direct = findMod(cmd);
+                if (direct != null && !direct.name.equals("XrayMode")) {
+                    direct.enabled = !direct.enabled;
+                    consoleOutput = direct.name + " -> " + (direct.enabled ? "ON" : "OFF");
+                    consoleOutputColor = direct.enabled ? 0xFF55FFC8 : 0xFFFF8FAB;
+                    showToast(direct.name + (direct.enabled ? " — ON" : " — OFF"), consoleOutputColor);
+                } else {
+                    consoleOutput = "Невідома команда '$" + cmd + "'. Спробуй $help";
+                    consoleOutputColor = 0xFFFF4D6D;
+                }
+            }
+        }
+    }
+
+    private static void toggleNamed(String name) {
+        ModEntry m = findMod(name);
+        if (m != null) {
+            m.enabled = !m.enabled;
+            showToast(m.name + (m.enabled ? " — увімкнено!" : " — вимкнено"),
+                    m.enabled ? 0xFF55FFC8 : 0xFFFF758F);
+        }
+    }
+
+    // ===== Сканер руди та блоків під ногами =====
 
     private static void scanOres(MinecraftClient client) {
         if (client.player == null || client.world == null) {
@@ -293,11 +699,7 @@ public class GolybCheatClient implements ClientModInitializer {
                         double dy = (y + 0.5) - (py + 1.0);
                         double dz = (z + 0.5) - pz;
                         double dSq = dx * dx + dy * dy + dz * dz;
-                        if (isCoal) {
-                            cCount++;
-                        } else {
-                            rCount++;
-                        }
+                        if (isCoal) cCount++; else rCount++;
                         found.add(new OrePoint(x, y, z, isRed, dSq));
                     }
                 }
@@ -314,11 +716,536 @@ public class GolybCheatClient implements ClientModInitializer {
         redstoneCount = rCount;
     }
 
+    private static void updateSafeBelow(MinecraftClient client) {
+        if (client.player == null || client.world == null) return;
+        int bx = (int) Math.floor(client.player.getX());
+        int by = (int) Math.floor(client.player.getY());
+        int bz = (int) Math.floor(client.player.getZ());
+        BlockPos.Mutable pos = new BlockPos.Mutable();
+
+        for (int d = 1; d <= 12; d++) {
+            int y = by - d;
+            if (y < -64) break;
+            pos.set(bx, y, bz);
+            Block b = client.world.getBlockState(pos).getBlock();
+            if (b != Blocks.AIR && b != Blocks.CAVE_AIR && b != Blocks.VOID_AIR) {
+                safeBelowDist = d - 1;
+                if (b == Blocks.WATER) safeBelowText = "ВОДА";
+                else if (b == Blocks.LAVA) safeBelowText = "ЛАВА!!";
+                else if (b == Blocks.GRASS_BLOCK) safeBelowText = "Трава";
+                else if (b == Blocks.DIRT) safeBelowText = "Земля";
+                else if (b == Blocks.STONE || b == Blocks.DEEPSLATE) safeBelowText = "Камінь";
+                else if (b == Blocks.SAND) safeBelowText = "Пісок";
+                else if (b == Blocks.BEDROCK) safeBelowText = "Бедрок";
+                else if (b == Blocks.COAL_ORE || b == Blocks.DEEPSLATE_COAL_ORE) safeBelowText = "Вугільна руда!";
+                else if (b == Blocks.REDSTONE_ORE || b == Blocks.DEEPSLATE_REDSTONE_ORE) safeBelowText = "Редстоун!";
+                else safeBelowText = "Твердий блок";
+                return;
+            }
+        }
+        safeBelowDist = 12;
+        safeBelowText = "БЕЗОДНЯ!!";
+    }
+
+    // ===== Логіка активних ефектів у кожному тіку =====
+
+    private static void runActiveEffects(MinecraftClient client) {
+        if (client.player == null) return;
+
+        // Movement
+        if (isEnabled("Fly") && tickCounter % 24 == 0) {
+            if (client.player.isOnGround()) client.player.jump();
+            client.player.setPitch((float) (Math.sin(tickCounter * 0.25) * 18));
+            client.player.sendMessage(Text.of("§b[Fly] §fМахаю крилами як голуб!"), true);
+        }
+
+        if (isEnabled("WingJump") && tickCounter % 12 == 0 && client.player.isOnGround()) {
+            client.player.jump();
+            wingJumpCount++;
+            if (HUD_SPRITES.size() < 24) {
+                HUD_SPRITES.add(new FlyingSprite(2, 0.1f + RANDOM.nextFloat() * 0.8f, 0.85f, 0.08f, RANDOM.nextFloat() * 6f));
+            }
+        }
+
+        if (isEnabled("FakeSpeed")) {
+            fakeSpeedVal = 240f + (float) Math.sin(tickCounter * 0.2) * 180f;
+            if (tickCounter % 60 == 0) {
+                client.player.sendMessage(Text.of("§a[FakeSpeed] §fШвидкість " + Math.round(fakeSpeedVal) + " км/год (у голові)!"), true);
+            }
+        }
+
+        if (isEnabled("HeadBang")) {
+            float beat = (float) Math.sin(tickCounter * 0.65) * 24f;
+            client.player.setPitch(clamp(beat, -75f, 75f));
+        }
+
+        if (isEnabled("SpinBot")) {
+            client.player.setYaw(client.player.getYaw() + 26f);
+        }
+
+        if (isEnabled("DrunkWalk")) {
+            client.player.setYaw(client.player.getYaw() + (float) Math.sin(tickCounter * 0.14) * 3.8f);
+            client.player.setPitch(clamp(client.player.getPitch() + (float) Math.cos(tickCounter * 0.11) * 1.6f, -80f, 80f));
+        }
+
+        if (isEnabled("SafePigeon") && tickCounter % 5 == 0) {
+            updateSafeBelow(client);
+        }
+
+        // Player
+        if (isEnabled("AutoTotem") && tickCounter % 22 == 0) {
+            int newSlot = RANDOM.nextInt(9);
+            client.player.getInventory().setSelectedSlot(newSlot);
+            client.player.sendMessage(Text.of("§e[АвтоТотем] §fШукаю тотем у слоті " + (newSlot + 1) + "..."), true);
+        }
+
+        if (isEnabled("HotbarWave") && tickCounter % 5 == 0) {
+            client.player.getInventory().setSelectedSlot(hotbarWaveSlot);
+            hotbarWaveSlot += hotbarWaveDir;
+            if (hotbarWaveSlot >= 8) { hotbarWaveSlot = 8; hotbarWaveDir = -1; }
+            if (hotbarWaveSlot <= 0) { hotbarWaveSlot = 0; hotbarWaveDir = 1; }
+        }
+
+        if (isEnabled("AutoBread") && tickCounter % 65 == 0) {
+            if (HUD_SPRITES.size() < 24) {
+                HUD_SPRITES.add(new FlyingSprite(1, -0.05f, 0.25f + RANDOM.nextFloat() * 0.45f, 0.26f, RANDOM.nextFloat() * 6f));
+            }
+            client.player.sendMessage(Text.of("§6[Хліб] §fЗнайди батон, голубе!"), true);
+        }
+
+        if (isEnabled("PanicShake") || globalShakeTimer > 0f) {
+            client.player.setYaw(client.player.getYaw() + (RANDOM.nextFloat() - 0.5f) * 14f);
+            client.player.setPitch(clamp(client.player.getPitch() + (RANDOM.nextFloat() - 0.5f) * 9f, -85f, 85f));
+        }
+
+        // Combat
+        if (isEnabled("KillAura") && tickCounter % 14 == 0) {
+            client.player.setYaw(client.player.getYaw() + 45f);
+            client.player.swingHand(Hand.MAIN_HAND);
+            client.player.sendMessage(Text.of("§c[Кіллаура] §fЯ не влучив, вибач!"), true);
+        }
+
+        if (isEnabled("NoCrit") && tickCounter % 12 == 0) {
+            client.player.swingHand(RANDOM.nextBoolean() ? Hand.MAIN_HAND : Hand.OFF_HAND);
+            String txt = RANDOM.nextBoolean() ? "ПРОМАХ!" : "0.0 ❤";
+            if (POPUPS.size() < 22) {
+                POPUPS.add(new FloatingPopup(txt, 0.42f + RANDOM.nextFloat() * 0.16f,
+                        0.40f + RANDOM.nextFloat() * 0.15f, 0xFFFF6B81));
+            }
+        }
+
+        if (isEnabled("FakeCrits") && tickCounter % 9 == 0) {
+            String txt = RANDOM.nextBoolean() ? "✦ КРИТ 0.00!" : "★ КРИТИЧНИЙ ПРОМАХ!";
+            if (POPUPS.size() < 22) {
+                POPUPS.add(new FloatingPopup(txt, 0.35f + RANDOM.nextFloat() * 0.3f,
+                        0.38f + RANDOM.nextFloat() * 0.18f, 0xFFFFD166));
+            }
+        }
+
+        if (isEnabled("FakeCPS") && tickCounter % 4 == 0) {
+            fakeCpsVal = 40 + RANDOM.nextInt(960);
+        }
+
+        // Misc
+        if (isEnabled("PigeonSound") && tickCounter % 50 == 0) {
+            if (HUD_SPRITES.size() < 24) {
+                HUD_SPRITES.add(new FlyingSprite(0, -0.05f, 0.2f + RANDOM.nextFloat() * 0.55f, 0.3f, RANDOM.nextFloat() * 6f));
+            }
+            client.player.sendMessage(Text.of("§f[Голуб] §bКурли-курли! Гур-гур!"), true);
+        }
+
+        if (isEnabled("AutoJoke") && tickCounter % 110 == 0) {
+            client.player.sendMessage(Text.of("§d[GolybCheat] §f" + PIGEON_JOKES[RANDOM.nextInt(PIGEON_JOKES.length)]), false);
+        }
+
+        if (isEnabled("Spammer") && tickCounter % 45 == 0) {
+            client.player.sendMessage(Text.of(SPAM_LINES[RANDOM.nextInt(SPAM_LINES.length)]), false);
+        }
+
+        if (isEnabled("Xray") && tickCounter % 45 == 0) {
+            if (xrayMode == 3) {
+                client.player.sendMessage(Text.of("§8[Ікс-Рей] §7Бачу багато повітря... руди втекли!"), true);
+            } else {
+                client.player.sendMessage(
+                    Text.of("§b[Ікс-Рей: " + XRAY_BADGES[xrayMode] + "] §fВугілля: §e" + coalCount + " §f| Редстоун: §c" + redstoneCount),
+                    true
+                );
+            }
+        }
+
+        // World
+        if (isEnabled("FakeBuild") && tickCounter % 3 == 0) {
+            buildPercent++;
+            if (buildPercent > 100) {
+                buildPercent = 0;
+                client.player.sendMessage(Text.of("§6[Гніздо] §fГотово на 100%! Кіт зламав — будую заново!"), true);
+            }
+        }
+    }
+
+    // ===== Рендер нових ефектів =====
+
+    private static void renderNightVision(DrawContext ctx, TextRenderer tr, int sw, int sh, float timeSec) {
+        ctx.fill(0, 0, sw, sh, 0x3820FF65);
+        for (int y = 0; y < sh; y += 6) {
+            ctx.fill(0, y, sw, y + 1, 0x1A003311);
+        }
+        drawCornerBrackets(ctx, 10, 10, sw - 20, sh - 20, 26, 0xCC44FF88);
+        String badge = "NVG: ACTIVE  [BAT " + (88 + (int) (Math.sin(timeSec) * 11)) + "%]";
+        ctx.drawTextWithShadow(tr, badge, sw / 2 - tr.getWidth(badge) / 2, sh - 36, 0xFF77FF99);
+    }
+
+    private static void renderMatrixRain(DrawContext ctx, TextRenderer tr, int sw, int sh, float dt) {
+        for (MatrixDrop d : MATRIX_DROPS) {
+            d.y += d.speed * dt;
+            if (d.y > 1.15f) {
+                d.y = -0.15f;
+                d.x = RANDOM.nextFloat();
+            }
+            int px = Math.round(d.x * sw);
+            int headY = Math.round(d.y * sh);
+            for (int t = 0; t < 6; t++) {
+                int cy = headY - t * 9;
+                if (cy < -10 || cy > sh + 10) continue;
+                int idx = (d.charIdx + t) % MATRIX_CHARS.length;
+                int alpha = Math.max(25, 220 - t * 34);
+                int col = (t == 0) ? withAlpha(0xD8FFE0, alpha) : withAlpha(0x28FF6B, alpha);
+                ctx.drawTextWithShadow(tr, MATRIX_CHARS[idx], px, cy, col);
+            }
+        }
+    }
+
+    private static void renderDrunkVignette(DrawContext ctx, int sw, int sh, float timeSec) {
+        int a = (int) (45 + 30 * Math.abs(Math.sin(timeSec * 2.5)));
+        int col = hsbToArgb((timeSec * 0.1f + 0.78f) % 1f, 0.8f, 0.9f, a);
+        ctx.fill(0, 0, sw, sh, col);
+        drawThickBorder(ctx, 0, 0, sw, sh, 8, withAlpha(0xB84DFF, a + 40));
+    }
+
+    private static void renderSpeedEffect(DrawContext ctx, TextRenderer tr, int sw, int sh, float timeSec) {
+        int cx = sw / 2;
+        int cy = sh / 2;
+        for (int i = 0; i < 16; i++) {
+            double ang = (i * Math.PI * 2.0 / 16.0) + timeSec * 1.4;
+            float r1 = 80f + ((timeSec * 180f + i * 25f) % 120f);
+            float r2 = r1 + 38f;
+            int x1 = cx + (int) Math.round(Math.cos(ang) * r1);
+            int y1 = cy + (int) Math.round(Math.sin(ang) * r1);
+            int x2 = cx + (int) Math.round(Math.cos(ang) * r2);
+            int y2 = cy + (int) Math.round(Math.sin(ang) * r2);
+            drawLine(ctx, x1, y1, x2, y2, 1, 0x8855FFC8);
+        }
+        String spd = "SPEED: " + Math.round(fakeSpeedVal) + " km/h";
+        int bw = tr.getWidth(spd) + 14;
+        int bx = cx - bw / 2;
+        int by = sh - 96;
+        ctx.fill(bx, by, bx + bw, by + 14, 0xCC130A26);
+        drawRectBorder(ctx, bx, by, bw, 14, 0xFF55FFC8);
+        ctx.drawTextWithShadow(tr, spd, bx + 7, by + 3, 0xFF55FFC8);
+    }
+
+    private static void renderSniperScope(DrawContext ctx, MinecraftClient client, TextRenderer tr,
+                                          int sw, int sh, float timeSec) {
+        int pad = Math.min(sw, sh) / 6;
+        // Темні боки прицілу
+        ctx.fill(0, 0, pad, sh, 0xCC06030C);
+        ctx.fill(sw - pad, 0, sw, sh, 0xCC06030C);
+        ctx.fill(pad, 0, sw - pad, pad / 2, 0xCC06030C);
+        ctx.fill(pad, sh - pad / 2, sw - pad, sh, 0xCC06030C);
+
+        int cx = sw / 2;
+        int cy = sh / 2;
+        ctx.fill(pad, cy, sw - pad, cy + 1, 0xCC55FFC8);
+        ctx.fill(cx, pad / 2, cx + 1, sh - pad / 2, 0xCC55FFC8);
+        drawRectBorder(ctx, pad, pad / 2, sw - pad * 2, sh - pad, 0xAAFF4D6D);
+        ctx.drawTextWithShadow(tr, "TARGET: ПОВІТРЯ (999м)", pad + 8, pad / 2 + 6, 0xFFFF758F);
+        ctx.drawTextWithShadow(tr, "LOCK: " + (Math.sin(timeSec * 8) > 0 ? "● READY" : "○ SCAN"),
+                sw - pad - 76, pad / 2 + 6, 0xFF55FFC8);
+    }
+
+    private static void renderCameraFrame(DrawContext ctx, MinecraftClient client, TextRenderer tr,
+                                          int sw, int sh, float timeSec) {
+        drawCornerBrackets(ctx, 18, 18, sw - 36, sh - 36, 22, 0xFFFFFFFF);
+        boolean blink = Math.sin(timeSec * 5.0) > 0;
+        String rec = (blink ? "§c● " : "§8● ") + "§fREC  [ZOOM 4.0x]";
+        ctx.drawTextWithShadow(tr, rec, 26, 26, 0xFFFFFFFF);
+        String res = client.getCurrentFps() + " FPS  •  1080p GOLYB-CAM";
+        ctx.drawTextWithShadow(tr, res, sw - tr.getWidth(res) - 26, sh - 28, 0xFFD9C9FF);
+    }
+
+    private static void renderLaserEyes(DrawContext ctx, int sw, int sh, float timeSec) {
+        int col1 = hsbToArgb((timeSec * 0.8f) % 1f, 0.85f, 1f, 210);
+        int col2 = 0xCCFFFFFF;
+        drawLine(ctx, 0, sh, sw / 2, sh / 2, 3, col1);
+        drawLine(ctx, sw, sh, sw / 2, sh / 2, 3, col1);
+        drawLine(ctx, 0, sh, sw / 2, sh / 2, 1, col2);
+        drawLine(ctx, sw, sh, sw / 2, sh / 2, 1, col2);
+    }
+
+    private static void renderPigeonWings(DrawContext ctx, int sw, int sh, float timeSec) {
+        int flap = (int) Math.round(Math.sin(timeSec * 12.0) * 14.0);
+        int ly = sh / 2 - 20 + flap;
+        // Ліве крило
+        ctx.fill(10, ly, 42, ly + 8, 0xCCDCE9FF);
+        ctx.fill(16, ly + 8, 36, ly + 15, 0xB89DB7F0);
+        ctx.fill(22, ly + 15, 32, ly + 20, 0xAA7B96D9);
+        // Праве крило
+        ctx.fill(sw - 42, ly, sw - 10, ly + 8, 0xCCDCE9FF);
+        ctx.fill(sw - 36, ly + 8, sw - 16, ly + 15, 0xB89DB7F0);
+        ctx.fill(sw - 32, ly + 15, sw - 22, ly + 20, 0xAA7B96D9);
+    }
+
+    private static void renderCustomCrosshair(DrawContext ctx, int sw, int sh, float timeSec, boolean combat) {
+        int cx = sw / 2;
+        int cy = sh / 2;
+        int pulse = (int) (Math.sin(timeSec * 8.0) * 3.0);
+        int gap = 5 + Math.max(0, pulse);
+        int len = 8;
+        int col = combat ? 0xFFFF3358 : hsbToArgb((timeSec * 0.45f) % 1f, 0.8f, 1f, 255);
+        ctx.fill(cx - gap - len, cy, cx - gap, cy + 1, col);
+        ctx.fill(cx + gap + 1, cy, cx + gap + 1 + len, cy + 1, col);
+        ctx.fill(cx, cy - gap - len, cx + 1, cy - gap, col);
+        ctx.fill(cx, cy + gap + 1, cx + 1, cy + gap + 1 + len, col);
+        if (combat) {
+            drawCornerBrackets(ctx, cx - 16, cy - 16, 32, 32, 6, 0xFFFF3358);
+        }
+    }
+
+    private static void renderPigeonGuard(DrawContext ctx, int sw, int sh, float timeSec) {
+        int cx = sw / 2;
+        int cy = sh / 2;
+        int frame = (int) (timeSec * 6f) % 2;
+        for (int i = 0; i < 4; i++) {
+            double ang = timeSec * 2.2 + i * (Math.PI * 0.5);
+            int px = cx + (int) Math.round(Math.cos(ang) * 42) - 4;
+            int py = cy + (int) Math.round(Math.sin(ang) * 28) - 4;
+            drawPixelPigeon(ctx, px, py, 1, frame);
+        }
+    }
+
+    private static void renderFakeCps(DrawContext ctx, TextRenderer tr, int sw, int sh, float timeSec) {
+        String label = "CPS: " + fakeCpsVal;
+        int col = hsbToArgb((timeSec * 0.6f) % 1f, 0.7f, 1f, 255);
+        ctx.drawCenteredTextWithShadow(tr, label, sw / 2, sh / 2 + 22, col);
+    }
+
+    private static int renderSkinFlexCard(DrawContext ctx, MinecraftClient client, TextRenderer tr, int x, int y, float timeSec) {
+        String nick = (client.getSession() != null && client.getSession().getUsername() != null)
+                ? client.getSession().getUsername() : "Golyb";
+        String line1 = "★ PRO GOLYB ★";
+        String line2 = "Нік: " + nick;
+        int w = Math.max(tr.getWidth(line1), tr.getWidth(line2)) + 28;
+        int h = 24;
+        ctx.fill(x, y, x + w, y + h, 0xC8180B30);
+        drawAnimatedNeonBorder(ctx, x, y, w, h, timeSec * 0.5f, 240);
+        drawPixelPigeon(ctx, x + 4, y + 5, 2, (int) (timeSec * 6f) % 2);
+        ctx.drawTextWithShadow(tr, line1, x + 22, y + 3, 0xFFFFC93C);
+        ctx.drawTextWithShadow(tr, line2, x + 22, y + 13, 0xFF55FFC8);
+        return y + h + 4;
+    }
+
+    private static int renderCloudWatch(DrawContext ctx, MinecraftClient client, TextRenderer tr, int x, int y, float timeSec) {
+        int alt = client.player != null ? (int) Math.floor(client.player.getY()) : 0;
+        String status = alt >= 190 ? "ВИЩЕ ХМАР!" : (alt >= 64 ? "Небо ясне" : "Під землею");
+        String text = "☁ Y=" + alt + " • " + status;
+        int w = tr.getWidth(text) + 12;
+        ctx.fill(x, y, x + w, y + 14, 0xBA1A2347);
+        drawRectBorder(ctx, x, y, w, 14, 0xFF8EC5FF);
+        ctx.drawTextWithShadow(tr, text, x + 6, y + 3, 0xFFD9EEFF);
+        return y + 18;
+    }
+
+    private static void renderSunCheck(DrawContext ctx, MinecraftClient client, TextRenderer tr, int x, int y, float timeSec) {
+        int hr = LocalTime.now().getHour();
+        boolean day = hr >= 6 && hr < 20;
+        String icon = day ? "☀ ДЕНЬ" : "☾ НІЧ";
+        String txt = icon + " • " + LocalTime.now().format(CLOCK_FMT);
+        int w = tr.getWidth(txt) + 12;
+        ctx.fill(x, y, x + w, y + 14, 0xBA24133D);
+        drawRectBorder(ctx, x, y, w, 14, day ? 0xFFFFD166 : 0xFFA282E3);
+        ctx.drawTextWithShadow(tr, txt, x + 6, y + 3, day ? 0xFFFFE599 : 0xFFD9CCFF);
+    }
+
+    private static int renderAntiSleepBanner(DrawContext ctx, TextRenderer tr, int sw, int y, float timeSec) {
+        String txt = "⏰ " + LocalTime.now().format(CLOCK_FMT) + " — ЧАС СПАТИ? НІ, ЩЕ 5 ХВИЛИН!";
+        int w = tr.getWidth(txt) + 14;
+        int x = (sw - w) / 2;
+        int border = hsbToArgb((timeSec * 0.7f) % 1f, 0.75f, 1f, 255);
+        ctx.fill(x, y, x + w, y + 14, 0xCC1E0938);
+        drawRectBorder(ctx, x, y, w, 14, border);
+        ctx.drawCenteredTextWithShadow(tr, txt, sw / 2, y + 3, 0xFFFFFFFF);
+        return y + 18;
+    }
+
+    private static int renderSafePigeonBar(DrawContext ctx, TextRenderer tr, int sw, int y, float timeSec) {
+        boolean danger = safeBelowText.contains("ЛАВА") || safeBelowText.contains("БЕЗОДНЯ");
+        String txt = "⚠ Під тобою (" + safeBelowDist + "м): " + safeBelowText;
+        int w = tr.getWidth(txt) + 14;
+        int x = (sw - w) / 2;
+        int accent = danger ? 0xFFFF3358 : 0xFF55FFC8;
+        ctx.fill(x, y, x + w, y + 14, 0xCC130A26);
+        drawRectBorder(ctx, x, y, w, 14, accent);
+        ctx.drawCenteredTextWithShadow(tr, txt, sw / 2, y + 3, accent);
+        return y + 18;
+    }
+
+    private static void renderFakeBuildBar(DrawContext ctx, TextRenderer tr, int sw, int y, float timeSec) {
+        int w = 156;
+        int x = (sw - w) / 2;
+        ctx.fill(x, y, x + w, y + 14, 0xCC130A26);
+        int fillW = Math.round((w - 2) * (buildPercent / 100f));
+        ctx.fill(x + 1, y + 1, x + 1 + fillW, y + 13, 0xAA28D6A5);
+        drawRectBorder(ctx, x, y, w, 14, 0xFF55FFC8);
+        ctx.drawCenteredTextWithShadow(tr, "Гніздо голуба: " + buildPercent + "%", sw / 2, y + 3, 0xFFFFFFFF);
+    }
+
+    private static void renderHeadBangVisualizer(DrawContext ctx, TextRenderer tr, int sw, int sh, float timeSec) {
+        int cx = sw / 2;
+        int by = sh - 114;
+        int bars = 12;
+        int totalW = bars * 6;
+        int sx = cx - totalW / 2;
+        for (int i = 0; i < bars; i++) {
+            int bh = 4 + (int) (Math.abs(Math.sin(timeSec * 12.0 + i * 0.6)) * 14.0);
+            int col = hsbToArgb((timeSec * 0.4f + i * 0.05f) % 1f, 0.8f, 1f, 220);
+            ctx.fill(sx + i * 6, by + 16 - bh, sx + i * 6 + 4, by + 16, col);
+        }
+        ctx.drawCenteredTextWithShadow(tr, "♪ PHONK 140 BPM ♪", cx, by - 9, 0xFFFF77E9);
+    }
+
+    private static void renderFakeGodBar(DrawContext ctx, TextRenderer tr, int sw, int sh, float timeSec) {
+        int w = 166;
+        int x = (sw - w) / 2;
+        int y = sh - 78;
+        ctx.fill(x, y, x + w, y + 14, 0xCC240B1A);
+        ctx.fill(x + 1, y + 1, x + w - 1, y + 13, 0xCCF5335E);
+        drawRectBorder(ctx, x, y, w, 14, 0xFFFFD166);
+        ctx.drawCenteredTextWithShadow(tr, "❤ HP: 999999 / 999999 (ГОЛУБ-БОГ)", sw / 2, y + 3, 0xFFFFFFFF);
+    }
+
+    private static void renderSpinCompass(DrawContext ctx, MinecraftClient client, TextRenderer tr, int sw, int sh, float timeSec) {
+        float yaw = client.player != null ? client.player.getYaw() : 0f;
+        int deg = (int) (((yaw % 360f) + 360f) % 360f);
+        String txt = "↻ SPIN: " + deg + "°";
+        int x = sw - tr.getWidth(txt) - 10;
+        int y = (isEnabled("Xray") || isEnabled("OreRadar")) ? sh - 110 : sh - 22;
+        ctx.drawTextWithShadow(tr, txt, x, y, hsbToArgb((timeSec * 0.9f) % 1f, 0.7f, 1f, 255));
+    }
+
+    private static void renderFakePrefix(DrawContext ctx, TextRenderer tr, int sh, float timeSec) {
+        int idx = ((int) (timeSec / 3.5f)) % PREFIX_TIPS.length;
+        String tip = PREFIX_TIPS[idx];
+        int y = isEnabled("CoordsHud") ? sh - 46 : sh - 26;
+        ctx.drawTextWithShadow(tr, "TPS: 20.0  •  " + tip, 6, y, 0xFF55FFC8);
+        ctx.drawTextWithShadow(tr, "Use Right Shift -> $help console", 6, y + 10, 0xFFB89BF5);
+    }
+
+    private static void renderCoordsHud(DrawContext ctx, MinecraftClient client, TextRenderer tr, int sh, float timeSec) {
+        if (client.player == null) return;
+        String dir = getFacing(client.player.getYaw());
+        String txt = String.format(Locale.ROOT, "X:%.0f  Y:%.0f  Z:%.0f  [%s]",
+                client.player.getX(), client.player.getY(), client.player.getZ(), dir);
+        int w = tr.getWidth(txt) + 12;
+        int y = sh - 22;
+        ctx.fill(6, y, 6 + w, y + 14, 0xC8140928);
+        drawRectBorder(ctx, 6, y, w, 14, 0xFF7BE8FF);
+        ctx.drawTextWithShadow(tr, txt, 12, y + 3, 0xFFFFFFFF);
+    }
+
+    private static String getFacing(float yaw) {
+        float norm = ((yaw % 360f) + 360f) % 360f;
+        if (norm >= 337.5 || norm < 22.5) return "S";
+        if (norm < 67.5) return "SW";
+        if (norm < 112.5) return "W";
+        if (norm < 157.5) return "NW";
+        if (norm < 202.5) return "N";
+        if (norm < 247.5) return "NE";
+        if (norm < 292.5) return "E";
+        return "SE";
+    }
+
+    private static void updateAndRenderConfetti(DrawContext ctx, int sw, int sh, float dt) {
+        if (isEnabled("Confetti") && CONFETTI.size() < 70 && RANDOM.nextInt(2) == 0) {
+            CONFETTI.add(new ConfettiPiece(
+                RANDOM.nextFloat(), -0.05f,
+                (RANDOM.nextFloat() - 0.5f) * 0.08f,
+                0.18f + RANDOM.nextFloat() * 0.25f,
+                hsbToArgb(RANDOM.nextFloat(), 0.9f, 1f, 255)
+            ));
+        }
+        for (int i = CONFETTI.size() - 1; i >= 0; i--) {
+            ConfettiPiece p = CONFETTI.get(i);
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            if (p.y > 1.05f) {
+                CONFETTI.remove(i);
+                continue;
+            }
+            int px = Math.round(p.x * sw);
+            int py = Math.round(p.y * sh);
+            ctx.fill(px, py, px + 3, py + 3, p.color);
+        }
+    }
+
+    private static void updateAndRenderHudSprites(DrawContext ctx, int sw, int sh, float dt, float timeSec) {
+        for (int i = HUD_SPRITES.size() - 1; i >= 0; i--) {
+            FlyingSprite s = HUD_SPRITES.get(i);
+            if (s.type == 2) {
+                // Перо падає вниз
+                s.y += s.speed * dt;
+                s.x += (float) Math.sin(timeSec * 3.0 + s.phase) * 0.04f * dt;
+                if (s.y > 1.08f) {
+                    HUD_SPRITES.remove(i);
+                    continue;
+                }
+                int px = Math.round(s.x * sw);
+                int py = Math.round(s.y * sh);
+                ctx.fill(px, py, px + 2, py + 5, 0xFFE6F0FF);
+            } else {
+                // Голуб або батон летить праворуч
+                s.x += s.speed * dt;
+                float bob = (float) Math.sin(timeSec * 5.0 + s.phase) * 0.02f;
+                if (s.x > 1.1f) {
+                    HUD_SPRITES.remove(i);
+                    continue;
+                }
+                int px = Math.round(s.x * sw);
+                int py = Math.round((s.y + bob) * sh);
+                if (s.type == 0) {
+                    drawPixelPigeon(ctx, px, py, 3, (int) (timeSec * 7f) % 2);
+                } else {
+                    // Піксельний батон
+                    ctx.fill(px, py + 2, px + 16, py + 8, 0xFFD98A36);
+                    ctx.fill(px + 2, py, px + 14, py + 2, 0xFFEFA84E);
+                    ctx.fill(px + 4, py + 2, px + 6, py + 5, 0xFF9C5B1A);
+                    ctx.fill(px + 10, py + 2, px + 12, py + 5, 0xFF9C5B1A);
+                }
+            }
+        }
+    }
+
+    private static void updateAndRenderPopups(DrawContext ctx, TextRenderer tr, float dt) {
+        for (int i = POPUPS.size() - 1; i >= 0; i--) {
+            FloatingPopup p = POPUPS.get(i);
+            p.life -= dt;
+            if (p.life <= 0f) {
+                POPUPS.remove(i);
+                continue;
+            }
+            p.y -= 0.07f * dt;
+            int alpha = clampInt(Math.round((p.life / p.maxLife) * 255f), 0, 255);
+            if (alpha < 18) continue;
+            int px = Math.round(p.x * ctx.getScaledWindowWidth());
+            int py = Math.round(p.y * ctx.getScaledWindowHeight());
+            ctx.drawCenteredTextWithShadow(tr, p.text, px, py, withAlpha(p.color & 0xFFFFFF, alpha));
+        }
+    }
+
+    // ===== Рендер X-Ray та базових елементів HUD =====
+
     private static void renderOreEsp(DrawContext ctx, MinecraftClient client, TextRenderer tr,
                                      int sw, int sh, float timeSec) {
-        if (SCANNED_ORES.isEmpty() || client.player == null) {
-            return;
-        }
+        if (SCANNED_ORES.isEmpty() || client.player == null) return;
 
         double ex = client.player.getX();
         double ey = client.player.getEyeY();
@@ -351,18 +1278,14 @@ public class GolybCheatClient implements ClientModInitializer {
 
         int drawn = 0;
         for (OrePoint ore : SCANNED_ORES) {
-            if (drawn >= MAX_DRAWN_BOXES) {
-                break;
-            }
+            if (drawn >= MAX_DRAWN_BOXES) break;
 
             double dx = (ore.x + 0.5) - ex;
             double dy = (ore.y + 0.5) - ey;
             double dz = (ore.z + 0.5) - ez;
 
             double forward = dx * fx + dy * fy + dz * fz;
-            if (forward <= 0.35) {
-                continue;
-            }
+            if (forward <= 0.35) continue;
 
             double right = dx * rx + dz * rz;
             double up = dx * ux + dy * uy + dz * uz;
@@ -370,9 +1293,7 @@ public class GolybCheatClient implements ClientModInitializer {
             int sx = (int) Math.round(sw * 0.5 + (right / forward) * focal);
             int sy = (int) Math.round(sh * 0.5 - (up / forward) * focal);
 
-            if (sx < -40 || sx > sw + 40 || sy < -40 || sy > sh + 40) {
-                continue;
-            }
+            if (sx < -40 || sx > sw + 40 || sy < -40 || sy > sh + 40) continue;
 
             float pulse = 0.5f + 0.5f * (float) Math.sin(timeSec * 5.0 + ore.x * 0.4 + ore.z * 0.3);
             int half = Math.round(clamp((float) (0.55 * focal / forward), 5f, 28f));
@@ -385,14 +1306,10 @@ public class GolybCheatClient implements ClientModInitializer {
             int y1 = sy - half;
             int size = half * 2;
 
-            // Заповнення + кутові дужки
             ctx.fill(x1, y1, x1 + size, y1 + size, fillColor);
             drawCornerBrackets(ctx, x1, y1, size, size, Math.max(3, half / 2), borderColor);
-
-            // Центральна крапка-іскра
             ctx.fill(sx - 1, sy - 1, sx + 1, sy + 1, 0xFFFFFFFF);
 
-            // Компактний підпис типу й відстані
             if (drawn < 12) {
                 int dist = (int) Math.round(Math.sqrt(ore.distSq));
                 String tag = (ore.isRedstone ? "§cR" : "§bC") + " §f" + dist + "m";
@@ -400,16 +1317,13 @@ public class GolybCheatClient implements ClientModInitializer {
                 ctx.fill(sx - tw / 2 - 2, y1 - 11, sx + tw / 2 + 2, y1 - 1, 0xAA0D0718);
                 ctx.drawTextWithShadow(tr, tag, sx - tw / 2, y1 - 10, 0xFFFFFFFF);
             }
-
             drawn++;
         }
     }
 
     private static void renderOreRadar(DrawContext ctx, MinecraftClient client, TextRenderer tr,
                                        int sw, int sh, float timeSec) {
-        if (client.player == null) {
-            return;
-        }
+        if (client.player == null) return;
 
         int size = 86;
         int x = sw - size - 8;
@@ -417,17 +1331,14 @@ public class GolybCheatClient implements ClientModInitializer {
         int cx = x + size / 2;
         int cy = y + size / 2;
 
-        // Темна скляна панель
         ctx.fill(x, y, x + size, y + size, 0xC8140928);
         drawAnimatedNeonBorder(ctx, x, y, size, size, timeSec * 0.45f, 220);
 
-        // Внутрішня сітка
         ctx.fill(cx, y + 14, cx + 1, y + size - 13, 0x448E6FE3);
         ctx.fill(x + 3, cy, x + size - 3, cy + 1, 0x448E6FE3);
         drawRectBorder(ctx, cx - 16, cy - 16, 32, 32, 0x336D4CAD);
         drawRectBorder(ctx, cx - 30, cy - 30, 60, 60, 0x336D4CAD);
 
-        // Анімований промінь сканера
         double sweepAngle = (timeSec * 2.2) % (Math.PI * 2.0);
         int maxR = 31;
         for (int trail = 0; trail < 5; trail++) {
@@ -441,7 +1352,6 @@ public class GolybCheatClient implements ClientModInitializer {
             }
         }
 
-        // Поворот відносно погляду гравця
         double px = client.player.getX();
         double pz = client.player.getZ();
         double yawRad = Math.toRadians(client.player.getYaw());
@@ -467,28 +1377,25 @@ public class GolybCheatClient implements ClientModInitializer {
             }
         }
 
-        // Стрілка гравця в центрі
         ctx.fill(cx - 1, cy - 2, cx + 2, cy + 1, 0xFF55FFC8);
         ctx.fill(cx, cy - 4, cx + 1, cy - 2, 0xFFFFFFFF);
 
-        // Заголовок радара
         ctx.fill(x + 1, y + 1, x + size - 1, y + 12, 0xCC3C236E);
-        String header = "RADAR • " + XRAY_BADGES[xrayMode];
-        ctx.drawCenteredTextWithShadow(tr, header, cx, y + 3, XRAY_BADGE_COLORS[xrayMode]);
+        ctx.drawCenteredTextWithShadow(tr, "RADAR • " + XRAY_BADGES[xrayMode], cx, y + 3, XRAY_BADGE_COLORS[xrayMode]);
 
-        // Нижній лічильник
         ctx.fill(x + 1, y + size - 12, x + size - 1, y + size - 1, 0xCC241145);
-        String footer = xrayMode == 3
-                ? "Повітря: 999+"
-                : "C:" + coalCount + "  R:" + redstoneCount;
+        String footer = xrayMode == 3 ? "Повітря: 999+" : "C:" + coalCount + "  R:" + redstoneCount;
         ctx.drawCenteredTextWithShadow(tr, footer, cx, y + size - 10, 0xFFEFEAFF);
     }
 
-    private static void renderWatermark(DrawContext ctx, MinecraftClient client, TextRenderer tr, float timeSec) {
-        int ping = getPlayerPing(client);
+    private static void renderWatermark(DrawContext ctx, MinecraftClient client, TextRenderer tr,
+                                        float timeSec, boolean disco) {
+        String pingStr = isEnabled("MemePing")
+                ? MEME_PINGS[((int) (timeSec * 1.6f)) % MEME_PINGS.length]
+                : String.valueOf(getPlayerPing(client));
         int fps = client.getCurrentFps();
         String main = MOD_TITLE.toUpperCase() + " " + MOD_VERSION;
-        String meta = "  |  " + fps + " FPS  |  " + ping + "ms";
+        String meta = "  |  " + fps + " FPS  |  " + pingStr + "ms";
         if (isEnabled("Xray")) {
             meta += "  |  " + XRAY_BADGES[xrayMode];
         }
@@ -497,23 +1404,22 @@ public class GolybCheatClient implements ClientModInitializer {
         int y = 6;
         int h = 16;
 
-        ctx.fill(x, y, x + totalW, y + h, 0xCC180B30);
-        drawHorizontalNeonStrip(ctx, x, y, totalW, 2, timeSec * 0.6f);
+        ctx.fill(x, y, x + totalW, y + h, disco ? hsbToArgb((timeSec * 0.9f) % 1f, 0.7f, 0.28f, 220) : 0xCC180B30);
+        drawHorizontalNeonStrip(ctx, x, y, totalW, 2, disco ? timeSec * 2.5f : timeSec * 0.6f);
         drawRectBorder(ctx, x, y + 2, totalW, h - 2, 0x669E7BFF);
 
-        // Міні-голуб з анімованим крилом
         drawPixelPigeon(ctx, x + 4, y + 4, 1, (int) (timeSec * 5f) % 2);
 
-        // Пульсуюча крапка
         float pulse = 0.5f + 0.5f * (float) Math.sin(timeSec * 4.5);
         ctx.fill(x + 14, y + 7, x + 16, y + 9, withAlpha(0x55FFC8, (int) (140 + pulse * 115)));
 
-        int mainCol = hsbToArgb((timeSec * 0.14f) % 1f, 0.55f, 1f, 255);
+        int mainCol = hsbToArgb(((disco ? timeSec * 0.9f : timeSec * 0.14f)) % 1f, 0.65f, 1f, 255);
         ctx.drawTextWithShadow(tr, main, x + 20, y + 5, mainCol);
         ctx.drawTextWithShadow(tr, meta, x + 20 + tr.getWidth(main), y + 5, 0xFFD9CCFF);
     }
 
-    private static void renderArrayList(DrawContext ctx, TextRenderer tr, int sw, float timeSec) {
+    private static void renderArrayList(DrawContext ctx, TextRenderer tr, int sw, int sh,
+                                        float timeSec, boolean disco) {
         List<ModEntry> visible = new ArrayList<>();
         for (ModEntry mod : MODS) {
             if (mod.anim > 0.02f && !mod.name.equals("XrayMode")) {
@@ -522,39 +1428,44 @@ public class GolybCheatClient implements ClientModInitializer {
         }
         visible.sort((a, b) -> Integer.compare(tr.getWidth(b.name), tr.getWidth(a.name)));
 
+        int maxY = (isEnabled("Xray") || isEnabled("OreRadar")) ? sh - 106 : sh - 20;
         int y = 6;
+        int hidden = 0;
+
         for (int i = 0; i < visible.size(); i++) {
-            ModEntry mod = visible.get(i);
-            String label = mod.name;
-            if (mod.name.equals("Xray")) {
-                label = "Xray [" + XRAY_BADGES[xrayMode] + "]";
+            if (y > maxY) {
+                hidden++;
+                continue;
             }
+            ModEntry mod = visible.get(i);
+            String label = mod.name.equals("Xray") ? "Xray [" + XRAY_BADGES[xrayMode] + "]" : mod.name;
             int tw = tr.getWidth(label);
             int boxW = tw + 10;
             float eased = easeOutCubic(mod.anim);
             int drawX = sw - 4 - Math.round(boxW * eased);
             int alpha = clampInt(Math.round(eased * 255f), 0, 255);
-            if (alpha < 18) {
-                continue;
-            }
+            if (alpha < 18) continue;
 
             int bg = withAlpha(0x160A2B, Math.round(alpha * 0.72f));
-            int accent = hsbToArgb((timeSec * 0.22f + i * 0.06f) % 1f, 0.65f, 1f, alpha);
-            int textCol = lerpColor(0xFFFFFFFF, accent, 0.45f);
-            textCol = withAlpha(textCol & 0xFFFFFF, alpha);
+            int accent = hsbToArgb(((disco ? timeSec * 1.1f : timeSec * 0.22f) + i * 0.06f) % 1f, 0.7f, 1f, alpha);
+            int textCol = withAlpha(lerpColor(0xFFFFFFFF, accent, 0.45f) & 0xFFFFFF, alpha);
 
             ctx.fill(drawX, y, drawX + boxW, y + 12, bg);
             ctx.fill(drawX + boxW - 2, y, drawX + boxW, y + 12, accent);
             ctx.drawTextWithShadow(tr, label, drawX + 4, y + 2, textCol);
-
             y += Math.round(12 * eased);
+        }
+
+        if (hidden > 0) {
+            String more = "+" + hidden + " ще...";
+            ctx.drawTextWithShadow(tr, more, sw - tr.getWidth(more) - 8, y + 1, 0xFF55FFC8);
         }
     }
 
     private static void renderToast(DrawContext ctx, TextRenderer tr, int sw, int sh, float timeSec) {
         float progress;
-        if (toastTimer > toastMaxTime - 0.22f) {
-            progress = (toastMaxTime - toastTimer) / 0.22f;
+        if (toastTimer > TOAST_MAX_TIME - 0.22f) {
+            progress = (TOAST_MAX_TIME - toastTimer) / 0.22f;
         } else if (toastTimer < 0.35f) {
             progress = toastTimer / 0.35f;
         } else {
@@ -562,23 +1473,20 @@ public class GolybCheatClient implements ClientModInitializer {
         }
         float eased = easeOutCubic(clamp(progress, 0f, 1f));
         int alpha = clampInt(Math.round(eased * 255f), 0, 255);
-        if (alpha < 18) {
-            return;
-        }
+        if (alpha < 18) return;
 
         int tw = tr.getWidth(toastText);
         int w = tw + 22;
         int h = 18;
         int x = (sw - w) / 2;
-        int y = sh - 54 + Math.round((1f - eased) * 14f);
+        int y = sh - 56 + Math.round((1f - eased) * 14f);
 
-        ctx.fill(x, y, x + w, y + h, withAlpha(0x170A2E, Math.round(alpha * 0.88f)));
+        ctx.fill(x, y, x + w, y + h, withAlpha(0x170A2E, Math.round(alpha * 0.9f)));
         drawRectBorder(ctx, x, y, w, h, withAlpha(toastColor & 0xFFFFFF, alpha));
         ctx.fill(x, y, x + 3, y + h, withAlpha(toastColor & 0xFFFFFF, alpha));
         ctx.drawTextWithShadow(tr, toastText, x + 10, y + 5, withAlpha(0xFFFFFF, alpha));
 
-        // Смужка залишку часу
-        int barW = Math.round((w - 4) * (toastTimer / toastMaxTime));
+        int barW = Math.round((w - 4) * (toastTimer / TOAST_MAX_TIME));
         if (barW > 0) {
             ctx.fill(x + 2, y + h - 2, x + 2 + barW, y + h - 1,
                     hsbToArgb((timeSec * 0.4f) % 1f, 0.7f, 1f, alpha));
@@ -587,93 +1495,27 @@ public class GolybCheatClient implements ClientModInitializer {
 
     private static void drawCornerGlow(DrawContext ctx, int sw, int sh, float timeSec) {
         int len = 34;
-        int c1 = hsbToArgb((timeSec * 0.25f) % 1f, 0.8f, 1f, 170);
-        int c2 = hsbToArgb((timeSec * 0.25f + 0.35f) % 1f, 0.8f, 1f, 170);
-        // Лівий верхній
+        int c1 = hsbToArgb((timeSec * 0.25f) % 1f, 0.8f, 1f, 190);
+        int c2 = hsbToArgb((timeSec * 0.25f + 0.35f) % 1f, 0.8f, 1f, 190);
         ctx.fill(2, 2, 2 + len, 4, c1);
         ctx.fill(2, 2, 4, 2 + len, c1);
-        // Правий верхній
         ctx.fill(sw - 2 - len, 2, sw - 2, 4, c2);
         ctx.fill(sw - 4, 2, sw - 2, 2 + len, c2);
-        // Лівий нижній
         ctx.fill(2, sh - 4, 2 + len, sh - 2, c2);
         ctx.fill(2, sh - 2 - len, 4, sh - 2, c2);
-        // Правий нижній
         ctx.fill(sw - 2 - len, sh - 4, sw - 2, sh - 2, c1);
         ctx.fill(sw - 4, sh - 2 - len, sw - 2, sh - 2, c1);
-    }
-
-    private static void runTrollEffects(MinecraftClient client) {
-        if (isEnabled("KillAura") && tickCounter % 15 == 0) {
-            client.player.setYaw(client.player.getYaw() + 45f);
-            client.player.swingHand(Hand.MAIN_HAND);
-            client.player.sendMessage(Text.of("§c[Кіллаура] §fЯ не влучив, вибач!"), true);
-        }
-
-        if (isEnabled("Fly") && tickCounter % 30 == 0) {
-            if (client.player.isOnGround()) {
-                client.player.jump();
-            }
-            client.player.setPitch((float) (Math.sin(tickCounter * 0.2) * 20));
-            client.player.sendMessage(Text.of("§b[Fly] §fМахаю крилами як голуб!"), true);
-        }
-
-        if (isEnabled("WingJump") && tickCounter % 22 == 0) {
-            if (client.player.isOnGround()) {
-                client.player.jump();
-            }
-            client.player.sendMessage(Text.of("§d[Крила] §fКурли-стриб!"), true);
-        }
-
-        if (isEnabled("AutoTotem") && tickCounter % 25 == 0) {
-            int newSlot = RANDOM.nextInt(9);
-            client.player.getInventory().setSelectedSlot(newSlot);
-            client.player.sendMessage(Text.of("§e[АвтоТотем] §fШукаю тотем у слоті " + (newSlot + 1) + "..."), true);
-        }
-
-        if (isEnabled("Xray") && tickCounter % 45 == 0) {
-            if (xrayMode == 3) {
-                client.player.sendMessage(Text.of("§8[Ікс-Рей] §7Бачу багато повітря... руди сховались!"), true);
-            } else {
-                client.player.sendMessage(
-                    Text.of("§b[Ікс-Рей: " + XRAY_BADGES[xrayMode] + "] §fВугілля: §e" + coalCount + " §f| Редстоун: §c" + redstoneCount),
-                    true
-                );
-            }
-        }
-
-        if (isEnabled("PigeonSound") && tickCounter % 60 == 0) {
-            client.player.sendMessage(Text.of("§f[Голуб] §7Курли-курли!"), true);
-        }
-
-        if (isEnabled("AutoJoke") && tickCounter % 100 == 0) {
-            client.player.sendMessage(Text.of("§d[GolybCheat] §fУсе крутиться-вертиться, сервер цілий!"), true);
-        }
-
-        if (isEnabled("FakeSpeed") && tickCounter % 70 == 0) {
-            client.player.sendMessage(Text.of("§a[Швидкість] §fТи майже обігнав черепаху!"), true);
-        }
-
-        if (isEnabled("AutoBread") && tickCounter % 120 == 0) {
-            client.player.sendMessage(Text.of("§6[Хліб] §fЗнайди батон, голубе."), true);
-        }
-
-        if (isEnabled("SunCheck") && tickCounter % 140 == 0) {
-            client.player.sendMessage(Text.of("§e[Сонце] §fВисота Y=" + (int) Math.floor(client.player.getY()) + " — політ нормальний."), true);
-        }
     }
 
     private static int getPlayerPing(MinecraftClient client) {
         if (client.getNetworkHandler() != null && client.player != null) {
             PlayerListEntry entry = client.getNetworkHandler().getPlayerListEntry(client.player.getUuid());
-            if (entry != null) {
-                return entry.getLatency();
-            }
+            if (entry != null) return entry.getLatency();
         }
         return 0;
     }
 
-    // ===== Утиліти графіки й анімацій =====
+    // ===== Утиліти графіки та анімацій =====
 
     private static float clamp(float val, float min, float max) {
         return Math.max(min, Math.min(max, val));
@@ -681,6 +1523,10 @@ public class GolybCheatClient implements ClientModInitializer {
 
     private static int clampInt(int val, int min, int max) {
         return Math.max(min, Math.min(max, val));
+    }
+
+    private static float lerp(float a, float b, float t) {
+        return a + (b - a) * clamp(t, 0f, 1f);
     }
 
     private static float easeOutCubic(float t) {
@@ -703,11 +1549,10 @@ public class GolybCheatClient implements ClientModInitializer {
         float k = clamp(t, 0f, 1f);
         int a1 = (c1 >>> 24) & 0xFF, r1 = (c1 >>> 16) & 0xFF, g1 = (c1 >>> 8) & 0xFF, b1 = c1 & 0xFF;
         int a2 = (c2 >>> 24) & 0xFF, r2 = (c2 >>> 16) & 0xFF, g2 = (c2 >>> 8) & 0xFF, b2 = c2 & 0xFF;
-        int a = Math.round(a1 + (a2 - a1) * k);
-        int r = Math.round(r1 + (r2 - r1) * k);
-        int g = Math.round(g1 + (g2 - g1) * k);
-        int b = Math.round(b1 + (b2 - b1) * k);
-        return (a << 24) | (r << 16) | (g << 8) | b;
+        return (Math.round(a1 + (a2 - a1) * k) << 24)
+                | (Math.round(r1 + (r2 - r1) * k) << 16)
+                | (Math.round(g1 + (g2 - g1) * k) << 8)
+                | Math.round(b1 + (b2 - b1) * k);
     }
 
     private static int hsbToArgb(float hue, float sat, float bri, int alpha) {
@@ -731,28 +1576,40 @@ public class GolybCheatClient implements ClientModInitializer {
                 | clampInt(Math.round(b * 255f), 0, 255);
     }
 
-    private static void drawRectBorder(DrawContext ctx, int x, int y, int w, int h, int color) {
-        if (w <= 1 || h <= 1) {
-            return;
+    private static void drawLine(DrawContext ctx, int x1, int y1, int x2, int y2, int thick, int color) {
+        int steps = Math.max(1, Math.min(36, Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1)) / 6));
+        int half = thick / 2;
+        for (int i = 0; i <= steps; i++) {
+            float t = (float) i / steps;
+            int px = Math.round(x1 + (x2 - x1) * t);
+            int py = Math.round(y1 + (y2 - y1) * t);
+            ctx.fill(px - half, py - half, px - half + thick, py - half + thick, color);
         }
+    }
+
+    private static void drawRectBorder(DrawContext ctx, int x, int y, int w, int h, int color) {
+        if (w <= 1 || h <= 1) return;
         ctx.fill(x, y, x + w, y + 1, color);
         ctx.fill(x, y + h - 1, x + w, y + h, color);
         ctx.fill(x, y, x + 1, y + h, color);
         ctx.fill(x + w - 1, y, x + w, y + h, color);
     }
 
+    private static void drawThickBorder(DrawContext ctx, int x, int y, int w, int h, int t, int color) {
+        ctx.fill(x, y, x + w, y + t, color);
+        ctx.fill(x, y + h - t, x + w, y + h, color);
+        ctx.fill(x, y, x + t, y + h, color);
+        ctx.fill(x + w - t, y, x + w, y + h, color);
+    }
+
     private static void drawCornerBrackets(DrawContext ctx, int x, int y, int w, int h, int len, int color) {
         int l = Math.max(2, Math.min(len, Math.min(w, h) / 2));
-        // Верхній лівий
         ctx.fill(x, y, x + l, y + 1, color);
         ctx.fill(x, y, x + 1, y + l, color);
-        // Верхній правий
         ctx.fill(x + w - l, y, x + w, y + 1, color);
         ctx.fill(x + w - 1, y, x + w, y + l, color);
-        // Нижній лівий
         ctx.fill(x, y + h - 1, x + l, y + h, color);
         ctx.fill(x, y + h - l, x + 1, y + h, color);
-        // Нижній правий
         ctx.fill(x + w - l, y + h - 1, x + w, y + h, color);
         ctx.fill(x + w - 1, y + h - l, x + w, y + h, color);
     }
@@ -767,23 +1624,17 @@ public class GolybCheatClient implements ClientModInitializer {
     }
 
     private static void drawAnimatedNeonBorder(DrawContext ctx, int x, int y, int w, int h, float phase, int alpha) {
-        if (w <= 2 || h <= 2) {
-            return;
-        }
+        if (w <= 2 || h <= 2) return;
         int step = 10;
         for (int i = 0; i < w; i += step) {
             int seg = Math.min(step, w - i);
-            int cTop = hsbToArgb((phase + i * 0.004f) % 1f, 0.7f, 1f, alpha);
-            int cBot = hsbToArgb((phase + 0.5f - i * 0.004f) % 1f, 0.7f, 1f, alpha);
-            ctx.fill(x + i, y, x + i + seg, y + 1, cTop);
-            ctx.fill(x + i, y + h - 1, x + i + seg, y + h, cBot);
+            ctx.fill(x + i, y, x + i + seg, y + 1, hsbToArgb((phase + i * 0.004f) % 1f, 0.7f, 1f, alpha));
+            ctx.fill(x + i, y + h - 1, x + i + seg, y + h, hsbToArgb((phase + 0.5f - i * 0.004f) % 1f, 0.7f, 1f, alpha));
         }
         for (int j = 0; j < h; j += step) {
             int seg = Math.min(step, h - j);
-            int cLeft = hsbToArgb((phase + 0.25f + j * 0.004f) % 1f, 0.7f, 1f, alpha);
-            int cRight = hsbToArgb((phase + 0.75f - j * 0.004f) % 1f, 0.7f, 1f, alpha);
-            ctx.fill(x, y + j, x + 1, y + j + seg, cLeft);
-            ctx.fill(x + w - 1, y + j, x + w, y + j + seg, cRight);
+            ctx.fill(x, y + j, x + 1, y + j + seg, hsbToArgb((phase + 0.25f + j * 0.004f) % 1f, 0.7f, 1f, alpha));
+            ctx.fill(x + w - 1, y + j, x + w, y + j + seg, hsbToArgb((phase + 0.75f - j * 0.004f) % 1f, 0.7f, 1f, alpha));
         }
     }
 
@@ -804,7 +1655,6 @@ public class GolybCheatClient implements ClientModInitializer {
             int accent = hsbToArgb((timeSec * 0.5f) % 1f, 0.65f, 1f, Math.round(hoverMix * 255f));
             ctx.fill(x - slide, y + 1, x - slide + 3, y + h - 1, accent);
             ctx.fill(x + w + slide - 3, y + 1, x + w + slide, y + h - 1, accent);
-            // Пробігаючий відблиск
             float sweep = (timeSec * 1.4f) % 1.6f;
             if (sweep < 1f) {
                 int gx = x + Math.round(sweep * (w - 18));
@@ -813,47 +1663,23 @@ public class GolybCheatClient implements ClientModInitializer {
             }
         }
 
-        int textY = y + (h - 8) / 2;
-        int textColor = hover ? 0xFFFFFFFF : 0xFFEFEAFF;
-        ctx.drawCenteredTextWithShadow(tr, label, x + w / 2, textY, textColor);
+        ctx.drawCenteredTextWithShadow(tr, label, x + w / 2, y + (h - 8) / 2, hover ? 0xFFFFFFFF : 0xFFEFEAFF);
     }
 
     private static void drawPixelPigeon(DrawContext ctx, int x, int y, int px, int frame) {
         String[] sprite = (frame == 0)
-                ? new String[]{
-                    "...##...",
-                    "..####..",
-                    "..#####.",
-                    ".####...",
-                    "######..",
-                    ".#####..",
-                    "..#.#..."
-                }
-                : new String[]{
-                    "...##...",
-                    "..####..",
-                    "..#####.",
-                    "#####...",
-                    ".#####..",
-                    ".####...",
-                    "...#.#.."
-                };
+                ? new String[]{ "...##...", "..####..", "..#####.", ".####...", "######..", ".#####..", "..#.#..." }
+                : new String[]{ "...##...", "..####..", "..#####.", "#####...", ".#####..", ".####...", "...#.#.." };
 
         for (int r = 0; r < sprite.length; r++) {
             for (int c = 0; c < sprite[r].length(); c++) {
                 if (sprite[r].charAt(c) == '#') {
                     int col;
-                    if (r == 2 && c == 6) {
-                        col = 0xFFFFB703; // дзьоб
-                    } else if (r == 1 && c == 4) {
-                        col = 0xFF140826; // око
-                    } else if (r == 6) {
-                        col = 0xFFFF8FAB; // лапки
-                    } else if ((r == 4 && c <= 2) || (r == 3 && c <= 1)) {
-                        col = 0xFFAEC2F5; // крило
-                    } else {
-                        col = 0xFFF2F7FF; // пір'я
-                    }
+                    if (r == 2 && c == 6) col = 0xFFFFB703;
+                    else if (r == 1 && c == 4) col = 0xFF140826;
+                    else if (r == 6) col = 0xFFFF8FAB;
+                    else if ((r == 4 && c <= 2) || (r == 3 && c <= 1)) col = 0xFFAEC2F5;
+                    else col = 0xFFF2F7FF;
                     ctx.fill(x + c * px, y + r * px, x + (c + 1) * px, y + (r + 1) * px, col);
                 }
             }
@@ -865,16 +1691,13 @@ public class GolybCheatClient implements ClientModInitializer {
         int charStep = 6 * pixelSize;
         int totalW = word.length() * charStep - pixelSize;
         int startX = centerX - totalW / 2;
-
         float glintPos = ((timeSec * 3.8f) % (word.length() + 4)) - 2f;
 
         for (int i = 0; i < word.length(); i++) {
             String[] glyph = getGlyph(word.charAt(i));
             int gx = startX + i * charStep;
             int bob = (int) Math.round(Math.sin(timeSec * 4.2 + i * 0.55) * (pixelSize >= 3 ? 2.5 : 1.5));
-
-            float distToGlint = Math.abs(i - glintPos);
-            float glint = clamp(1f - distToGlint * 0.65f, 0f, 1f);
+            float glint = clamp(1f - Math.abs(i - glintPos) * 0.65f, 0f, 1f);
             int baseCol = hsbToArgb((0.46f + (float) Math.sin(timeSec * 0.9 + i * 0.25) * 0.14f) % 1f, 0.72f, 1f, 255);
             int fillCol = lerpColor(baseCol, 0xFFFFFFFF, glint * 0.78f);
 
@@ -893,17 +1716,17 @@ public class GolybCheatClient implements ClientModInitializer {
 
     private static String[] getGlyph(char ch) {
         return switch (ch) {
-            case 'G' -> new String[]{".###.", "#....", "#..##", "#...#", ".###."};
-            case 'O' -> new String[]{".###.", "#...#", "#...#", "#...#", ".###."};
-            case 'L' -> new String[]{"#....", "#....", "#....", "#....", "#####"};
-            case 'Y' -> new String[]{"#...#", ".#.#.", "..#..", "..#..", "..#.."};
-            case 'B' -> new String[]{"####.", "#...#", "####.", "#...#", "####."};
-            case 'C' -> new String[]{".####", "#....", "#....", "#....", ".####"};
-            case 'H' -> new String[]{"#...#", "#...#", "#####", "#...#", "#...#"};
-            case 'E' -> new String[]{"#####", "#....", "####.", "#....", "#####"};
-            case 'A' -> new String[]{".###.", "#...#", "#####", "#...#", "#...#"};
-            case 'T' -> new String[]{"#####", "..#..", "..#..", "..#..", "..#.."};
-            default -> new String[]{".....", ".....", ".....", ".....", "....."};
+            case 'G' -> new String[]{ ".###.", "#....", "#..##", "#...#", ".###." };
+            case 'O' -> new String[]{ ".###.", "#...#", "#...#", "#...#", ".###." };
+            case 'L' -> new String[]{ "#....", "#....", "#....", "#....", "#####" };
+            case 'Y' -> new String[]{ "#...#", ".#.#.", "..#..", "..#..", "..#.." };
+            case 'B' -> new String[]{ "####.", "#...#", "####.", "#...#", "####." };
+            case 'C' -> new String[]{ ".####", "#....", "#....", "#....", ".####" };
+            case 'H' -> new String[]{ "#...#", "#...#", "#####", "#...#", "#...#" };
+            case 'E' -> new String[]{ "#####", "#....", "####.", "#....", "#####" };
+            case 'A' -> new String[]{ ".###.", "#...#", "#####", "#...#", "#...#" };
+            case 'T' -> new String[]{ "#####", "..#..", "..#..", "..#..", "..#.." };
+            default -> new String[]{ ".....", ".....", ".....", ".....", "....." };
         };
     }
 
@@ -921,35 +1744,59 @@ public class GolybCheatClient implements ClientModInitializer {
             this.category = category;
             this.name = name;
             this.description = description;
-            this.enabled = false;
-            this.anim = 0f;
-            this.hoverAnim = 0f;
         }
     }
 
     private static class OrePoint {
-        final int x;
-        final int y;
-        final int z;
+        final int x, y, z;
         final boolean isRedstone;
         final double distSq;
 
         OrePoint(int x, int y, int z, boolean isRedstone, double distSq) {
-            this.x = x;
-            this.y = y;
-            this.z = z;
-            this.isRedstone = isRedstone;
-            this.distSq = distSq;
+            this.x = x; this.y = y; this.z = z; this.isRedstone = isRedstone; this.distSq = distSq;
+        }
+    }
+
+    private static class ConfettiPiece {
+        float x, y, vx, vy;
+        int color;
+
+        ConfettiPiece(float x, float y, float vx, float vy, int color) {
+            this.x = x; this.y = y; this.vx = vx; this.vy = vy; this.color = color;
+        }
+    }
+
+    private static class MatrixDrop {
+        float x, y, speed;
+        int charIdx;
+
+        MatrixDrop(float x, float y, float speed, int charIdx) {
+            this.x = x; this.y = y; this.speed = speed; this.charIdx = charIdx;
+        }
+    }
+
+    private static class FlyingSprite {
+        final int type; // 0 = голуб, 1 = батон, 2 = перо
+        float x, y, speed, phase;
+
+        FlyingSprite(int type, float x, float y, float speed, float phase) {
+            this.type = type; this.x = x; this.y = y; this.speed = speed; this.phase = phase;
+        }
+    }
+
+    private static class FloatingPopup {
+        final String text;
+        float x, y, life, maxLife;
+        final int color;
+
+        FloatingPopup(String text, float x, float y, int color) {
+            this.text = text; this.x = x; this.y = y; this.color = color; this.life = 1.0f; this.maxLife = 1.0f;
         }
     }
 
     private static class BgParticle {
-        float nx;
-        float ny;
-        float vx;
-        float vy;
+        float nx, ny, vx, vy, phase;
         int size;
-        float phase;
         boolean isCyan;
 
         BgParticle(Random rng) {
@@ -964,42 +1811,22 @@ public class GolybCheatClient implements ClientModInitializer {
     }
 
     private static class Spark {
-        float x;
-        float y;
-        float vx;
-        float vy;
-        float life;
-        float maxLife;
+        float x, y, vx, vy, life, maxLife;
         int color;
 
         Spark(float x, float y, float vx, float vy, float maxLife, int color) {
-            this.x = x;
-            this.y = y;
-            this.vx = vx;
-            this.vy = vy;
-            this.life = maxLife;
-            this.maxLife = maxLife;
-            this.color = color;
+            this.x = x; this.y = y; this.vx = vx; this.vy = vy;
+            this.life = maxLife; this.maxLife = maxLife; this.color = color;
         }
     }
 
     private static class Ripple {
-        float x;
-        float y;
-        float radius;
-        float maxRadius;
-        float life;
-        float maxLife;
+        float x, y, maxRadius, life, maxLife;
         int color;
 
         Ripple(float x, float y, float maxRadius, int color) {
-            this.x = x;
-            this.y = y;
-            this.radius = 2f;
-            this.maxRadius = maxRadius;
-            this.life = 0.45f;
-            this.maxLife = 0.45f;
-            this.color = color;
+            this.x = x; this.y = y; this.maxRadius = maxRadius;
+            this.life = 0.45f; this.maxLife = 0.45f; this.color = color;
         }
     }
 
@@ -1029,9 +1856,7 @@ public class GolybCheatClient implements ClientModInitializer {
             this.lastFrameNs = System.nanoTime();
             if (this.particles.isEmpty()) {
                 Random rng = new Random();
-                for (int i = 0; i < 45; i++) {
-                    this.particles.add(new BgParticle(rng));
-                }
+                for (int i = 0; i < 45; i++) this.particles.add(new BgParticle(rng));
             }
         }
 
@@ -1047,9 +1872,7 @@ public class GolybCheatClient implements ClientModInitializer {
 
         @Override
         public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-            if (this.client == null || this.textRenderer == null) {
-                return;
-            }
+            if (this.client == null || this.textRenderer == null) return;
 
             long nowNs = System.nanoTime();
             float dt = clamp((float) ((nowNs - this.lastFrameNs) / 1_000_000_000.0), 0.001f, 0.05f);
@@ -1075,27 +1898,20 @@ public class GolybCheatClient implements ClientModInitializer {
                 this.mouseWasDown = isDown;
             }
 
-            // Дихаючий фіолетовий фон
             int topBg = lerpColor(0xFF4F0596, 0xFF7B0C9E, 0.5f + 0.5f * (float) Math.sin(timeSec * 0.7));
             int botBg = lerpColor(0xFF1A0242, 0xFF0E1348, 0.5f + 0.5f * (float) Math.cos(timeSec * 0.55));
             context.fillGradient(0, 0, this.width, this.height, topBg, botBg);
 
-            // Живі фонові зірки та частинки
             for (BgParticle p : this.particles) {
                 p.nx += p.vx * dt;
                 p.ny += p.vy * dt;
-                if (p.ny < -0.02f) {
-                    p.ny = 1.02f;
-                    p.nx = RANDOM.nextFloat();
-                }
+                if (p.ny < -0.02f) { p.ny = 1.02f; p.nx = RANDOM.nextFloat(); }
                 if (p.nx < -0.02f) p.nx = 1.02f;
                 if (p.nx > 1.02f) p.nx = -0.02f;
 
                 int px = Math.round(p.nx * this.width);
                 int py = Math.round(p.ny * this.height);
-                // Легке притягання/підсвітка біля курсора
-                int dx = mouseX - px;
-                int dy = mouseY - py;
+                int dx = mouseX - px, dy = mouseY - py;
                 boolean nearMouse = (dx * dx + dy * dy) < 3800;
 
                 float twinkle = 0.4f + 0.6f * (float) Math.sin(timeSec * 3.0 + p.phase);
@@ -1112,50 +1928,34 @@ public class GolybCheatClient implements ClientModInitializer {
             int baseWinY = Math.max(10, (this.height - barH - winH) / 2);
             int winY = baseWinY + Math.round((1f - pop) * 32f);
 
-            // Тінь під вікном
             context.fill(winX + 5, winY + 5, winX + winW + 5, winY + winH + 5, 0x66090218);
-
-            // Напівпрозоре фіолетове вікно
             context.fillGradient(winX, winY, winX + winW, winY + winH, 0xD0452C7A, 0xCC2A174F);
             drawAnimatedNeonBorder(context, winX, winY, winW, winH, timeSec * 0.35f, 240);
 
-            // Шапка вікна
             context.fill(winX + 1, winY + 1, winX + winW - 1, winY + 17, 0xE65C399E);
             drawHorizontalNeonStrip(context, winX + 1, winY + 17, winW - 2, 1, timeSec * 0.55f);
             drawPixelPigeon(context, winX + 6, winY + 5, 1, (int) (timeSec * 5f) % 2);
-            context.drawTextWithShadow(this.textRenderer, MOD_TITLE + " • ULTRA", winX + 18, winY + 5, 0xFFE6FFFA);
+            context.drawTextWithShadow(this.textRenderer, MOD_TITLE + " • ULTRA " + MOD_VERSION, winX + 18, winY + 5, 0xFFE6FFFA);
             context.drawTextWithShadow(this.textRenderer, "_", winX + winW - 25, winY + 4, 0xFFFFFFFF);
             context.drawTextWithShadow(this.textRenderer, "X", winX + winW - 12, winY + 5, 0xFFFF8FAB);
 
-            // Піксельний анімований логотип
             int pixelSize = clampInt((winW - 36) / 60, 2, 4);
-            if (winH <= 198) {
-                pixelSize = Math.min(pixelSize, 3);
-            }
+            if (winH <= 198) pixelSize = Math.min(pixelSize, 3);
             int logoY = winY + (winH > 200 ? 28 : 25);
             drawAnimatedWordmark(context, winX + winW / 2, logoY, pixelSize, timeSec);
 
-            String versionBadge = MOD_VERSION + " • " + MC_LABEL;
+            String versionBadge = MOD_VERSION + " • 42 модулі + $-консоль";
             context.drawCenteredTextWithShadow(
-                this.textRenderer,
-                versionBadge,
-                winX + winW / 2,
-                logoY + 5 * pixelSize + 4,
+                this.textRenderer, versionBadge, winX + winW / 2, logoY + 5 * pixelSize + 4,
                 lerpColor(0xFFFFC93C, 0xFF55FFC8, 0.5f + 0.5f * (float) Math.sin(timeSec * 3.0))
             );
-
-            // Декоративний голуб праворуч від версії
             drawPixelPigeon(context, winX + winW - 28, logoY + 2, 2, (int) (timeSec * 6f) % 2);
 
-            // Кнопки меню
             int btnW = Math.min(220, winW - 44);
             int btnX = winX + (winW - btnW) / 2;
             int bStartY = winY + (winH > 200 ? 66 : 58);
             int stepY = winH > 200 ? 26 : 24;
-            int b1Y = bStartY;
-            int b2Y = bStartY + stepY;
-            int b3Y = bStartY + stepY * 2;
-            int b4Y = bStartY + stepY * 3 + 2;
+            int b1Y = bStartY, b2Y = bStartY + stepY, b3Y = bStartY + stepY * 2, b4Y = bStartY + stepY * 3 + 2;
             int halfW = (btnW - 6) / 2;
 
             boolean[] hovers = {
@@ -1170,8 +1970,7 @@ public class GolybCheatClient implements ClientModInitializer {
                 inside(mouseX, mouseY, 186, this.height - barH + 2, 68, barH - 4)
             };
             for (int i = 0; i < this.btnHover.length; i++) {
-                float tgt = hovers[i] ? 1f : 0f;
-                this.btnHover[i] += (tgt - this.btnHover[i]) * Math.min(1f, dt * 14f);
+                this.btnHover[i] += ((hovers[i] ? 1f : 0f) - this.btnHover[i]) * Math.min(1f, dt * 14f);
             }
 
             drawRetroButton(context, this.textRenderer, btnX, b1Y, btnW, 20, "Одиночна гра", hovers[0], this.btnHover[0], timeSec);
@@ -1181,23 +1980,16 @@ public class GolybCheatClient implements ClientModInitializer {
             drawRetroButton(context, this.textRenderer, btnX, b4Y, halfW, 20, "Налаштування...", hovers[4], this.btnHover[4], timeSec);
             drawRetroButton(context, this.textRenderer, btnX + halfW + 6, b4Y, halfW, 20, "Вийти з гри", hovers[5], this.btnHover[5], timeSec);
 
-            // Підпис знизу всередині вікна
-            context.drawCenteredTextWithShadow(
-                this.textRenderer,
-                "Натисни Right Shift у грі для ClickGUI",
-                winX + winW / 2,
-                winY + winH - 13,
-                0xFFBFA8F5
-            );
+            context.drawCenteredTextWithShadow(this.textRenderer,
+                    "Натисни Right Shift у грі для ClickGUI та $help",
+                    winX + winW / 2, winY + winH - 13, 0xFFBFA8F5);
 
-            // Інформація внизу ліворуч
             String playerName = (this.client.getSession() != null && this.client.getSession().getUsername() != null)
                     ? this.client.getSession().getUsername() : "Golyb";
             context.drawTextWithShadow(this.textRenderer, "Fabric Loader", 6, this.height - barH - 32, 0xFFFFFFFF);
             context.drawTextWithShadow(this.textRenderer, "Minecraft: " + MC_LABEL, 6, this.height - barH - 22, 0xFFE6DCFF);
             context.drawTextWithShadow(this.textRenderer, "Нік: " + playerName, 6, this.height - barH - 12, 0xFF55FFC8);
 
-            // Нижня панель задач
             int barY = this.height - barH;
             context.fill(0, barY, this.width, this.height, 0xEE2B1654);
             drawHorizontalNeonStrip(context, 0, barY, this.width, 2, timeSec * 0.45f);
@@ -1207,7 +1999,6 @@ public class GolybCheatClient implements ClientModInitializer {
             drawRetroButton(context, this.textRenderer, 108, barY + 2, 74, barH - 4, "ClickGui", hovers[7], this.btnHover[7], timeSec);
             drawRetroButton(context, this.textRenderer, 186, barY + 2, 68, barH - 4, "Автори", hovers[8], this.btnHover[8], timeSec);
 
-            // Живий годинник праворуч на панелі задач
             String clock = LocalTime.now().format(CLOCK_FMT);
             int clockW = this.textRenderer.getWidth(clock);
             if (this.width > 330) {
@@ -1217,14 +2008,12 @@ public class GolybCheatClient implements ClientModInitializer {
                 context.drawTextWithShadow(this.textRenderer, clock, this.width - clockW - 6, barY + 6, 0xFFE6FFFA);
             }
 
-            // Хвилі від кліків
             updateAndRenderRipples(context, dt);
 
-            // Модальне вікно «Автори»
             if (this.creditsAnim > 0.02f) {
                 float cEased = easeOutBack(this.creditsAnim);
-                int cw = Math.min(280, this.width - 36);
-                int ch = 76;
+                int cw = Math.min(290, this.width - 36);
+                int ch = 78;
                 int cx = (this.width - cw) / 2;
                 int cy = (this.height - ch) / 2 + Math.round((1f - cEased) * 20f);
                 int ca = clampInt(Math.round(this.creditsAnim * 255f), 0, 255);
@@ -1234,22 +2023,18 @@ public class GolybCheatClient implements ClientModInitializer {
                 if (ca >= 24) {
                     context.drawCenteredTextWithShadow(this.textRenderer, MOD_TITLE + " " + MOD_VERSION + " • ULTRA",
                             cx + cw / 2, cy + 12, withAlpha(0x55FFC8, ca));
-                    context.drawCenteredTextWithShadow(this.textRenderer, "Сатиричний меню-мод + X-Ray Вугілля/Редстоун",
+                    context.drawCenteredTextWithShadow(this.textRenderer, "42 модулі + $-консоль + X-Ray Вугілля/Редстоун",
                             cx + cw / 2, cy + 28, withAlpha(0xFFFFFF, ca));
                     context.drawCenteredTextWithShadow(this.textRenderer, "Створено для Minecraft " + MC_LABEL + " (Fabric)",
-                            cx + cw / 2, cy + 42, withAlpha(0xD5C2FF, ca));
+                            cx + cw / 2, cy + 43, withAlpha(0xD5C2FF, ca));
                     context.drawCenteredTextWithShadow(this.textRenderer, "Клікни будь-де, щоб закрити",
-                            cx + cw / 2, cy + 58, withAlpha(0xFFC93C, ca));
+                            cx + cw / 2, cy + 59, withAlpha(0xFFC93C, ca));
                 }
-                if (this.showCredits && clicked) {
-                    this.showCredits = false;
-                }
+                if (this.showCredits && clicked) this.showCredits = false;
                 return;
             }
 
-            if (!clicked) {
-                return;
-            }
+            if (!clicked) return;
 
             if (inside(mouseX, mouseY, winX + winW - 18, winY, 18, 17)
                     || inside(mouseX, mouseY, 2, barY + 2, 20, barH - 4)
@@ -1258,26 +2043,20 @@ public class GolybCheatClient implements ClientModInitializer {
                 this.client.setScreen(new TitleScreen());
                 return;
             }
-
             if (inside(mouseX, mouseY, 108, barY + 2, 74, barH - 4)) {
                 this.client.setScreen(new GolybClickGuiScreen(this));
                 return;
             }
-
             if (inside(mouseX, mouseY, 186, barY + 2, 68, barH - 4)) {
                 this.showCredits = true;
                 return;
             }
-
             if (inside(mouseX, mouseY, btnX, b1Y, btnW, 20)) {
                 this.client.setScreen(new SelectWorldScreen(this));
             } else if (inside(mouseX, mouseY, btnX, b2Y, btnW, 20)) {
                 this.client.setScreen(new MultiplayerScreen(this));
             } else if (inside(mouseX, mouseY, btnX + 28, b3Y, btnW - 28, 20)) {
-                try {
-                    this.client.setScreen(new RealmsMainScreen(this));
-                } catch (Throwable ignored) {
-                }
+                try { this.client.setScreen(new RealmsMainScreen(this)); } catch (Throwable ignored) {}
             } else if (inside(mouseX, mouseY, btnX, b4Y, halfW, 20)) {
                 this.client.setScreen(new OptionsScreen(this, this.client.options));
             } else if (inside(mouseX, mouseY, btnX + halfW + 6, b4Y, halfW, 20)) {
@@ -1289,10 +2068,7 @@ public class GolybCheatClient implements ClientModInitializer {
             for (int i = this.ripples.size() - 1; i >= 0; i--) {
                 Ripple r = this.ripples.get(i);
                 r.life -= dt;
-                if (r.life <= 0f) {
-                    this.ripples.remove(i);
-                    continue;
-                }
+                if (r.life <= 0f) { this.ripples.remove(i); continue; }
                 float p = 1f - r.life / r.maxLife;
                 int rad = Math.round(lerp(4f, r.maxRadius, easeOutCubic(p)));
                 int alpha = clampInt(Math.round((1f - p) * 200f), 0, 255);
@@ -1302,16 +2078,18 @@ public class GolybCheatClient implements ClientModInitializer {
         }
     }
 
-    private static float lerp(float a, float b, float t) {
-        return a + (b - a) * clamp(t, 0f, 1f);
-    }
-
-    // ===== Анімований ClickGUI =====
+    // ===== Анімований ClickGUI + $-Консоль =====
 
     public static class GolybClickGuiScreen extends Screen {
+        private static final String[] QUICK_CMDS = {
+            "$help", "$mega", "$off", "$fb", "$xray coal", "$xray red", "$xray air", "$pigeon", "$boom"
+        };
+
         private final Screen parent;
         private final List<BgParticle> bgStars = new ArrayList<>();
         private final List<Spark> sparks = new ArrayList<>();
+        private final boolean[] keyWasDown = new boolean[400];
+        private String cmdInput = "";
 
         private boolean mouseWasDown = true;
         private boolean shiftWasDown = true;
@@ -1335,11 +2113,10 @@ public class GolybCheatClient implements ClientModInitializer {
             this.closing = false;
             this.openAnim = 0f;
             this.lastFrameNs = System.nanoTime();
+            for (int i = 0; i < this.keyWasDown.length; i++) this.keyWasDown[i] = true;
             if (this.bgStars.isEmpty()) {
                 Random rng = new Random();
-                for (int i = 0; i < 32; i++) {
-                    this.bgStars.add(new BgParticle(rng));
-                }
+                for (int i = 0; i < 32; i++) this.bgStars.add(new BgParticle(rng));
             }
         }
 
@@ -1359,20 +2136,59 @@ public class GolybCheatClient implements ClientModInitializer {
         }
 
         private void finishClose() {
-            if (this.client != null) {
-                this.client.setScreen(this.parent);
-            }
+            if (this.client != null) this.client.setScreen(this.parent);
         }
 
         private void spawnBurst(int x, int y, int baseColor) {
             for (int i = 0; i < 12; i++) {
                 double ang = RANDOM.nextDouble() * Math.PI * 2.0;
                 float spd = 35f + RANDOM.nextFloat() * 65f;
-                float vx = (float) Math.cos(ang) * spd;
-                float vy = (float) Math.sin(ang) * spd;
                 int col = RANDOM.nextBoolean() ? baseColor : 0xFFFFFFFF;
-                this.sparks.add(new Spark(x, y, vx, vy, 0.35f + RANDOM.nextFloat() * 0.25f, col));
+                this.sparks.add(new Spark(x, y, (float) Math.cos(ang) * spd, (float) Math.sin(ang) * spd,
+                        0.35f + RANDOM.nextFloat() * 0.25f, col));
             }
+        }
+
+        private void pollConsoleKeys(long handle) {
+            if (System.currentTimeMillis() - this.openedAt < 180L) return;
+
+            for (int k = GLFW.GLFW_KEY_A; k <= GLFW.GLFW_KEY_Z; k++) {
+                boolean down = GLFW.glfwGetKey(handle, k) == GLFW.GLFW_PRESS;
+                if (down && !this.keyWasDown[k] && this.cmdInput.length() < 34) {
+                    this.cmdInput += (char) ('a' + (k - GLFW.GLFW_KEY_A));
+                }
+                this.keyWasDown[k] = down;
+            }
+            for (int k = GLFW.GLFW_KEY_0; k <= GLFW.GLFW_KEY_9; k++) {
+                boolean down = GLFW.glfwGetKey(handle, k) == GLFW.GLFW_PRESS;
+                if (down && !this.keyWasDown[k] && this.cmdInput.length() < 34) {
+                    this.cmdInput += (char) ('0' + (k - GLFW.GLFW_KEY_0));
+                }
+                this.keyWasDown[k] = down;
+            }
+
+            boolean spaceDown = GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_SPACE) == GLFW.GLFW_PRESS;
+            if (spaceDown && !this.keyWasDown[GLFW.GLFW_KEY_SPACE] && this.cmdInput.length() < 34) {
+                this.cmdInput += ' ';
+            }
+            this.keyWasDown[GLFW.GLFW_KEY_SPACE] = spaceDown;
+
+            boolean bsDown = GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_BACKSPACE) == GLFW.GLFW_PRESS;
+            if (bsDown && !this.keyWasDown[GLFW.GLFW_KEY_BACKSPACE] && !this.cmdInput.isEmpty()) {
+                this.cmdInput = this.cmdInput.substring(0, this.cmdInput.length() - 1);
+            }
+            this.keyWasDown[GLFW.GLFW_KEY_BACKSPACE] = bsDown;
+
+            boolean enterDown = GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_ENTER) == GLFW.GLFW_PRESS
+                    || GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_KP_ENTER) == GLFW.GLFW_PRESS;
+            if (enterDown && !this.keyWasDown[GLFW.GLFW_KEY_ENTER]) {
+                if (!this.cmdInput.trim().isEmpty()) {
+                    executeConsoleCommand(this.cmdInput, this.client);
+                    spawnBurst(this.width / 2, this.height - 30, 0xFF55FFC8);
+                    this.cmdInput = "";
+                }
+            }
+            this.keyWasDown[GLFW.GLFW_KEY_ENTER] = enterDown;
         }
 
         @Override
@@ -1382,9 +2198,7 @@ public class GolybCheatClient implements ClientModInitializer {
 
         @Override
         public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-            if (this.client == null || this.textRenderer == null) {
-                return;
-            }
+            if (this.client == null || this.textRenderer == null) return;
 
             long nowNs = System.nanoTime();
             float dt = clamp((float) ((nowNs - this.lastFrameNs) / 1_000_000_000.0), 0.001f, 0.05f);
@@ -1393,10 +2207,7 @@ public class GolybCheatClient implements ClientModInitializer {
 
             if (this.closing) {
                 this.openAnim -= dt * 5.2f;
-                if (this.openAnim <= 0f) {
-                    this.finishClose();
-                    return;
-                }
+                if (this.openAnim <= 0f) { this.finishClose(); return; }
             } else {
                 this.openAnim = Math.min(1f, this.openAnim + dt * 3.8f);
             }
@@ -1417,6 +2228,8 @@ public class GolybCheatClient implements ClientModInitializer {
                     if (!this.closing && System.currentTimeMillis() - this.openedAt > 240L) {
                         if ((shiftDown && !this.shiftWasDown) || (escDown && !this.escWasDown)) {
                             this.closing = true;
+                        } else {
+                            pollConsoleKeys(handle);
                         }
                     }
                     this.shiftWasDown = shiftDown;
@@ -1425,17 +2238,13 @@ public class GolybCheatClient implements ClientModInitializer {
             }
 
             float globalEase = easeOutCubic(this.openAnim);
-            int bgAlpha = Math.round(globalEase * 165f);
+            int bgAlpha = Math.round(globalEase * 172f);
             context.fillGradient(0, 0, this.width, this.height,
-                    withAlpha(0x160730, bgAlpha), withAlpha(0x0B0419, Math.min(220, bgAlpha + 30)));
+                    withAlpha(0x160730, bgAlpha), withAlpha(0x0B0419, Math.min(225, bgAlpha + 30)));
 
-            // Фонові літаючі частинки
             for (BgParticle p : this.bgStars) {
                 p.ny -= Math.abs(p.vy) * dt;
-                if (p.ny < -0.02f) {
-                    p.ny = 1.02f;
-                    p.nx = RANDOM.nextFloat();
-                }
+                if (p.ny < -0.02f) { p.ny = 1.02f; p.nx = RANDOM.nextFloat(); }
                 int px = Math.round(p.nx * this.width);
                 int py = Math.round(p.ny * this.height);
                 int a = Math.round(globalEase * 115f * (0.5f + 0.5f * (float) Math.sin(timeSec * 3f + p.phase)));
@@ -1445,53 +2254,43 @@ public class GolybCheatClient implements ClientModInitializer {
             TextRenderer tr = this.textRenderer;
             int headerAlpha = clampInt(Math.round(globalEase * 255f), 0, 255);
 
-            // Шапка меню з голубом
             if (headerAlpha >= 20) {
-                drawPixelPigeon(context, 8, 6, 1, (int) (timeSec * 6f) % 2);
+                drawPixelPigeon(context, 8, 5, 1, (int) (timeSec * 6f) % 2);
                 int titleCol = hsbToArgb((timeSec * 0.22f) % 1f, 0.55f, 1f, headerAlpha);
-                context.drawTextWithShadow(tr, MOD_TITLE + "-" + MOD_VERSION + "-" + MC_LABEL + " • ULTRA", 20, 7, titleCol);
+                context.drawTextWithShadow(tr, MOD_TITLE + "-" + MOD_VERSION + "-" + MC_LABEL + " • 42 МОДУЛІ", 20, 6, titleCol);
 
                 int activeCount = 0;
-                for (ModEntry mod : MODS) {
-                    if (mod.enabled) activeCount++;
-                }
+                for (ModEntry mod : MODS) if (mod.enabled) activeCount++;
                 String stats = "Активно: " + activeCount + "  |  X-Ray: " + XRAY_BADGES[xrayMode];
-                context.drawTextWithShadow(tr, stats, this.width - tr.getWidth(stats) - 8, 7,
+                context.drawTextWithShadow(tr, stats, this.width - tr.getWidth(stats) - 8, 6,
                         withAlpha(0x55FFC8, headerAlpha));
             }
 
             int count = CATEGORIES.length;
             int gap = 4;
-            int startX = 8;
-            int colW = Math.max(64, Math.min(106, (this.width - startX * 2 - gap * (count - 1)) / count));
-            int headerYBase = 24;
-            int headerH = 16;
-            int rowH = 14;
+            int startX = 6;
+            int colW = Math.max(60, Math.min(108, (this.width - startX * 2 - gap * (count - 1)) / count));
+            int headerYBase = 21;
+            int headerH = 15;
+            int rowH = 13;
 
             ModEntry hovered = null;
 
             for (int c = 0; c < count; c++) {
-                // Каскадний виїзд кожної колонки
-                float stagger = clamp((this.openAnim - c * 0.06f) / 0.65f, 0f, 1f);
+                float stagger = clamp((this.openAnim - c * 0.055f) / 0.65f, 0f, 1f);
                 float colEase = easeOutBack(stagger);
                 int colAlpha = clampInt(Math.round(clamp(stagger, 0f, 1f) * 255f), 0, 255);
-                if (colAlpha < 16) {
-                    continue;
-                }
+                if (colAlpha < 16) continue;
 
-                float expandTarget = COLLAPSED[c] ? 0f : 1f;
-                COL_EXPAND[c] += (expandTarget - COL_EXPAND[c]) * Math.min(1f, dt * 13f);
+                COL_EXPAND[c] += ((COLLAPSED[c] ? 0f : 1f) - COL_EXPAND[c]) * Math.min(1f, dt * 13f);
 
                 String cat = CATEGORIES[c];
                 int cx = startX + c * (colW + gap);
                 int headerY = headerYBase - Math.round((1f - colEase) * 28f);
 
-                // Тінь під колонкою
                 List<ModEntry> items = new ArrayList<>();
                 for (ModEntry mod : MODS) {
-                    if (mod.category.equals(cat)) {
-                        items.add(mod);
-                    }
+                    if (mod.category.equals(cat)) items.add(mod);
                 }
                 int fullBodyH = items.size() * rowH + 3;
                 int visibleBodyH = Math.round(fullBodyH * COL_EXPAND[c]);
@@ -1499,26 +2298,21 @@ public class GolybCheatClient implements ClientModInitializer {
                 context.fill(cx + 2, headerY + 2, cx + colW + 2, headerY + headerH + visibleBodyH + 2,
                         withAlpha(0x06020E, Math.round(colAlpha * 0.45f)));
 
-                // Шапка колонки з неоновою смужкою
                 context.fill(cx, headerY, cx + colW, headerY + headerH,
                         withAlpha(0x5F3CA1, Math.round(colAlpha * 0.94f)));
                 drawHorizontalNeonStrip(context, cx, headerY, colW, 2, timeSec * 0.5f + c * 0.14f);
                 drawRectBorder(context, cx, headerY, colW, headerH, withAlpha(0xC9B3FF, colAlpha));
 
                 String sign = COLLAPSED[c] ? "+" : "-";
-                context.drawTextWithShadow(tr, tr.trimToWidth(cat, colW - 14), cx + 4, headerY + 5,
-                        withAlpha(0xFFFFFF, colAlpha));
-                context.drawTextWithShadow(tr, sign, cx + colW - 9, headerY + 5,
-                        withAlpha(0x55FFC8, colAlpha));
+                context.drawTextWithShadow(tr, tr.trimToWidth(cat, colW - 14), cx + 4, headerY + 4, withAlpha(0xFFFFFF, colAlpha));
+                context.drawTextWithShadow(tr, sign, cx + colW - 9, headerY + 4, withAlpha(0x55FFC8, colAlpha));
 
                 if (clicked && inside(mouseX, mouseY, cx, headerY, colW, headerH)) {
                     COLLAPSED[c] = !COLLAPSED[c];
                     spawnBurst(mouseX, mouseY, 0xFFC5ADFA);
                 }
 
-                if (visibleBodyH <= 2) {
-                    continue;
-                }
+                if (visibleBodyH <= 2) continue;
 
                 int bodyY = headerY + headerH;
                 context.fillGradient(cx, bodyY, cx + colW, bodyY + visibleBodyH,
@@ -1529,13 +2323,10 @@ public class GolybCheatClient implements ClientModInitializer {
                 for (int r = 0; r < items.size(); r++) {
                     ModEntry mod = items.get(r);
                     int ry = bodyY + 1 + r * rowH;
-                    if (ry + rowH - 2 > bodyY + visibleBodyH) {
-                        break;
-                    }
+                    if (ry + rowH - 2 > bodyY + visibleBodyH) break;
 
                     boolean rowHover = inside(mouseX, mouseY, cx + 1, ry, colW - 2, rowH);
-                    float ht = rowHover ? 1f : 0f;
-                    mod.hoverAnim += (ht - mod.hoverAnim) * Math.min(1f, dt * 15f);
+                    mod.hoverAnim += ((rowHover ? 1f : 0f) - mod.hoverAnim) * Math.min(1f, dt * 15f);
 
                     if (rowHover) {
                         hovered = mod;
@@ -1547,20 +2338,15 @@ public class GolybCheatClient implements ClientModInitializer {
                                 showToast("Режим X-Ray: " + XRAY_MODES[xrayMode], XRAY_BADGE_COLORS[xrayMode]);
                             } else {
                                 mod.enabled = !mod.enabled;
-                                if (mod.name.equals("Xray") && mod.enabled) {
-                                    scanCooldown = 0;
-                                }
+                                if (mod.name.equals("Xray") && mod.enabled) scanCooldown = 0;
+                                if (mod.name.equals("PigeonSound") && mod.enabled) spawnFlock(4);
                                 int burstCol = mod.enabled ? 0xFF55FFC8 : 0xFFFF758F;
                                 spawnBurst(mouseX, mouseY, burstCol);
-                                showToast(
-                                    mod.name + (mod.enabled ? " — увімкнено!" : " — вимкнено"),
-                                    burstCol
-                                );
+                                showToast(mod.name + (mod.enabled ? " — увімкнено!" : " — вимкнено"), burstCol);
                             }
                         }
                     }
 
-                    // Підсвітка активного рядка та hover
                     if (mod.anim > 0.02f) {
                         int activeBg = hsbToArgb((timeSec * 0.25f + r * 0.05f + c * 0.1f) % 1f, 0.55f, 0.72f,
                                 Math.round(colAlpha * 0.30f * mod.anim));
@@ -1571,7 +2357,7 @@ public class GolybCheatClient implements ClientModInitializer {
                                 withAlpha(0xA482FF, Math.round(colAlpha * 0.34f * mod.hoverAnim)));
                     }
 
-                    int textOffsetX = 4 + Math.round(mod.hoverAnim * 2f);
+                    int tx = cx + 4 + Math.round(mod.hoverAnim * 2f);
                     if (mod.name.equals("XrayMode")) {
                         String badge = XRAY_BADGES[xrayMode];
                         int bw = Math.max(18, tr.getWidth(badge) + 4);
@@ -1582,34 +2368,89 @@ public class GolybCheatClient implements ClientModInitializer {
                                 withAlpha(XRAY_BADGE_COLORS[xrayMode] & 0xFFFFFF, colAlpha));
                         context.drawCenteredTextWithShadow(tr, badge, bx + bw / 2, ry + 3,
                                 withAlpha(XRAY_BADGE_COLORS[xrayMode] & 0xFFFFFF, colAlpha));
-                        context.drawTextWithShadow(tr, tr.trimToWidth("Mode", colW - bw - 10),
-                                cx + textOffsetX, ry + 3, withAlpha(0xFFFFFF, colAlpha));
+                        context.drawTextWithShadow(tr, tr.trimToWidth("Mode", colW - bw - 10), tx, ry + 3,
+                                withAlpha(0xFFFFFF, colAlpha));
                     } else {
                         int textColor = lerpColor(0xFFEFEAFF, 0xFF55FFC8, mod.anim);
-                        context.drawTextWithShadow(tr, tr.trimToWidth(mod.name, colW - 22),
-                                cx + textOffsetX, ry + 3, withAlpha(textColor & 0xFFFFFF, colAlpha));
+                        context.drawTextWithShadow(tr, tr.trimToWidth(mod.name, colW - 21), tx, ry + 3,
+                                withAlpha(textColor & 0xFFFFFF, colAlpha));
 
-                        // Анімований перемикач (слайдер)
-                        int swW = 14;
-                        int swH = 7;
-                        int swX = cx + colW - swW - 3;
-                        int swY = ry + 3;
+                        int swW = 13, swH = 6, swX = cx + colW - swW - 3, swY = ry + 4;
                         int trackCol = lerpColor(0xFF3E2866, 0xFF28D6A5, mod.anim);
                         context.fill(swX, swY, swX + swW, swY + swH, withAlpha(trackCol & 0xFFFFFF, colAlpha));
-                        int knobX = swX + 1 + Math.round(mod.anim * (swW - 7));
-                        context.fill(knobX, swY + 1, knobX + 5, swY + swH - 1, withAlpha(0xFFFFFF, colAlpha));
+                        int knobX = swX + 1 + Math.round(mod.anim * (swW - 6));
+                        context.fill(knobX, swY + 1, knobX + 4, swY + swH - 1, withAlpha(0xFFFFFF, colAlpha));
                     }
                 }
+            }
+
+            // ===== Інтерактивна $-Консоль внизу ClickGUI =====
+            if (headerAlpha >= 24) {
+                int barY = this.height - 20;
+                int inputY = barY - 17;
+                int chipsY = inputY - 15;
+                int outY = chipsY - 12;
+
+                // Останній результат команди
+                context.drawTextWithShadow(tr, tr.trimToWidth(consoleOutput, this.width - 14), 8, outY,
+                        withAlpha(consoleOutputColor & 0xFFFFFF, headerAlpha));
+
+                // Швидкі кнопки команд
+                int chipX = 8;
+                for (String qc : QUICK_CMDS) {
+                    int cw = tr.getWidth(qc) + 8;
+                    if (chipX + cw > this.width - 6) break;
+                    boolean cHover = inside(mouseX, mouseY, chipX, chipsY, cw, 12);
+                    context.fill(chipX, chipsY, chipX + cw, chipsY + 12,
+                            withAlpha(cHover ? 0x7A4FD4 : 0x2F1A58, Math.round(headerAlpha * 0.9f)));
+                    drawRectBorder(ctxSafe(context), chipX, chipsY, cw, 12,
+                            withAlpha(cHover ? 0x55FFC8 : 0x9F7CE8, headerAlpha));
+                    context.drawTextWithShadow(tr, qc, chipX + 4, chipsY + 2,
+                            withAlpha(cHover ? 0x55FFC8 : 0xFFEFEAFF, headerAlpha));
+                    if (clicked && cHover) {
+                        executeConsoleCommand(qc, this.client);
+                        spawnBurst(mouseX, mouseY, 0xFF55FFC8);
+                    }
+                    chipX += cw + 3;
+                }
+
+                // Поле вводу команди
+                int inputW = this.width - 68;
+                context.fill(8, inputY, 8 + inputW, inputY + 14, withAlpha(0x130824, Math.round(headerAlpha * 0.94f)));
+                drawRectBorder(context, 8, inputY, inputW, 14, withAlpha(0x55FFC8, headerAlpha));
+                String cursor = (Math.sin(timeSec * 6.0) > 0) ? "_" : "";
+                String shown = "$ " + this.cmdInput + cursor;
+                context.drawTextWithShadow(tr, shown, 12, inputY + 3, withAlpha(0xFFFFFF, headerAlpha));
+
+                // Кнопка RUN
+                int runX = 12 + inputW;
+                boolean runHover = inside(mouseX, mouseY, runX, inputY, 48, 14);
+                context.fill(runX, inputY, runX + 48, inputY + 14,
+                        withAlpha(runHover ? 0x28D6A5 : 0x5A35A1, headerAlpha));
+                drawRectBorder(context, runX, inputY, 48, 14, withAlpha(0x55FFC8, headerAlpha));
+                context.drawCenteredTextWithShadow(tr, "RUN", runX + 24, inputY + 3, withAlpha(0xFFFFFF, headerAlpha));
+                if (clicked && runHover && !this.cmdInput.trim().isEmpty()) {
+                    executeConsoleCommand(this.cmdInput, this.client);
+                    spawnBurst(mouseX, mouseY, 0xFF55FFC8);
+                    this.cmdInput = "";
+                }
+
+                // Статусна смуга
+                int ping = getPlayerPing(this.client);
+                int fps = this.client.getCurrentFps();
+                context.fill(0, barY, this.width, this.height, withAlpha(0x16092B, Math.round(headerAlpha * 0.9f)));
+                drawHorizontalNeonStrip(context, 0, barY, this.width, 1, timeSec * 0.45f);
+                context.drawTextWithShadow(tr,
+                        "Ping: " + ping + "ms | FPS: " + fps + " | Вугілля: " + coalCount
+                                + " | Редстоун: " + redstoneCount + " | Right Shift/ESC — закрити",
+                        8, barY + 6, withAlpha(0x55FFC8, headerAlpha));
             }
 
             // Іскри від кліків
             for (int i = this.sparks.size() - 1; i >= 0; i--) {
                 Spark s = this.sparks.get(i);
                 s.life -= dt;
-                if (s.life <= 0f) {
-                    this.sparks.remove(i);
-                    continue;
-                }
+                if (s.life <= 0f) { this.sparks.remove(i); continue; }
                 s.x += s.vx * dt;
                 s.y += s.vy * dt;
                 s.vy += 120f * dt;
@@ -1618,37 +2459,24 @@ public class GolybCheatClient implements ClientModInitializer {
                         withAlpha(s.color & 0xFFFFFF, a));
             }
 
-            // Нижня анімована статусна смуга
-            if (headerAlpha >= 24) {
-                int ping = getPlayerPing(this.client);
-                int fps = this.client.getCurrentFps();
-                int barY = this.height - 22;
-                context.fill(0, barY, this.width, this.height, withAlpha(0x16092B, Math.round(headerAlpha * 0.85f)));
-                drawHorizontalNeonStrip(context, 0, barY, this.width, 1, timeSec * 0.45f);
-                context.drawTextWithShadow(tr,
-                        "Ping: " + ping + "ms  |  FPS: " + fps + "  |  Вугілля: " + coalCount + "  |  Редстоун: " + redstoneCount,
-                        8, barY + 3, withAlpha(0x55FFC8, headerAlpha));
-                context.drawTextWithShadow(tr,
-                        "Right Shift / ESC — закрити  |  Клік по назві — перемкнути  |  Mode — змінити X-Ray",
-                        8, barY + 12, withAlpha(0xD9C9FF, headerAlpha));
-            }
-
-            // Анімована підказка при наведенні
+            // Підказка при наведенні
             if (hovered != null && headerAlpha >= 30) {
-                String tip = hovered.description;
-                if (hovered.name.equals("XrayMode")) {
-                    tip = "Зараз: " + XRAY_MODES[xrayMode] + " (клік — далі)";
-                }
+                String tip = hovered.name.equals("XrayMode")
+                        ? "Зараз: " + XRAY_MODES[xrayMode] + " (клік — далі)"
+                        : hovered.description;
                 int tipW = tr.getWidth(tip) + 12;
                 int tipH = 16;
                 int tx = clampInt(mouseX + 10, 4, this.width - tipW - 4);
                 int ty = mouseY - 20;
                 if (ty < 4) ty = mouseY + 12;
-
                 context.fill(tx, ty, tx + tipW, ty + tipH, withAlpha(0x0D061A, Math.round(headerAlpha * 0.94f)));
                 drawAnimatedNeonBorder(context, tx, ty, tipW, tipH, timeSec * 0.8f, headerAlpha);
                 context.drawTextWithShadow(tr, tip, tx + 6, ty + 4, withAlpha(0xFFFFFF, headerAlpha));
             }
+        }
+
+        private static DrawContext ctxSafe(DrawContext ctx) {
+            return ctx;
         }
     }
 }
