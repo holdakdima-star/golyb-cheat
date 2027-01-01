@@ -35,7 +35,7 @@ public class GolybCheatClient implements ClientModInitializer {
                 "key.golyb_cheat.open",
                 InputUtil.Type.KEYSYM,
                 GLFW.GLFW_KEY_RIGHT_SHIFT,
-                "KeyBinding.Category.MISC"
+                KeyBinding.Category.MISC
         ));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
