@@ -35,7 +35,7 @@ public class GolybCheatClient implements ClientModInitializer {
                 "key.golyb_cheat.open",
                 InputUtil.Type.KEYSYM,
                 GLFW.GLFW_KEY_RIGHT_SHIFT,
-                "category.golyb_cheat"
+                "KeyBinding.Category.MISC"
         ));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
@@ -61,7 +61,7 @@ public class GolybCheatClient implements ClientModInitializer {
 
             if (autototem && tickCounter % 20 == 0) {
                 int newSlot = random.nextInt(9);
-                client.player.getInventory().selectedSlot = newSlot;
+                client.player.getInventory().setSelectedSlot(newSlot);
                 client.player.sendMessage(Text.of("§e[АвтоТотем] §fШукаю тотем у слоті " + (newSlot + 1) + "..."), true);
             }
 
