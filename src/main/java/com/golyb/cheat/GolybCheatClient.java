@@ -35,7 +35,7 @@ import java.util.Random;
 
 public class GolybCheatClient implements ClientModInitializer {
     private static final String MOD_TITLE = "GolybCheat";
-    private static final String MOD_VERSION = "1.2";
+    private static final String MOD_VERSION = "1.3";
     private static final String MC_LABEL = "1.21.11";
     private static final String OWNER_NICK = "Golyb";
 
@@ -63,19 +63,19 @@ public class GolybCheatClient implements ClientModInitializer {
         "§d[GolybCheat] §fКурли-курли, хто має хліб?",
         "§b[GolybCheat] §fЛокальний спам працює на 1000%!",
         "§a[GolybCheat] §fЦе бачиш тільки ти, сервер спить.",
-        "§e[GolybCheat] §fНатисни Tab і спробуй $admin!"
+        "§e[GolybCheat] §fНатисни Tab і кнопку Троль Адмін!"
     };
     private static final String[] PREFIX_TIPS = {
-        "Current prefix is: \"$\" ($help)",
-        "Спробуй: $admin або $cheater",
-        "Напиши: $pigeon або $boom",
-        "Сліпота 1000%: $fullbright"
+        "Натисни Tab -> Троль Адмін",
+        "Усі тролі тепер на кнопках!",
+        "Вибери гравця -> Я ЧИТЕР!!!!",
+        "Сліпота 1000%: Білий екран"
     };
     private static final String[] MEME_PINGS = {
         "999999", "-1", "1 (NASA)", "777", "404", "1337"
     };
     private static final String[] MATRIX_CHARS = {
-        "0", "1", "7", "9", "G", "L", "B", "C", "X", "R", "$", "#"
+        "0", "1", "7", "9", "G", "L", "B", "C", "X", "R", "!", "#"
     };
 
     private static final int SCAN_RADIUS_XZ = 18;
@@ -101,6 +101,7 @@ public class GolybCheatClient implements ClientModInitializer {
     private static boolean customTitleEnabled = true;
     private static boolean adminTabActive = false;
     private static String selectedPlayer = "GLOBAL";
+    private static int playerPage = 0;
 
     private static int tickCounter = 0;
     private static int scanCooldown = 0;
@@ -129,9 +130,6 @@ public class GolybCheatClient implements ClientModInitializer {
     private static float toastTimer = 0f;
     private static final float TOAST_MAX_TIME = 2.4f;
 
-    private static String consoleOutput = "Введи $help або $admin для троль-панелі!";
-    private static int consoleOutputColor = 0xFF7BE8FF;
-
     @Override
     public void onInitializeClient() {
         for (int i = 0; i < COL_EXPAND.length; i++) {
@@ -139,7 +137,7 @@ public class GolybCheatClient implements ClientModInitializer {
         }
         initModules();
         initMatrixDrops();
-        pushAdminLog("Панель Golyb готова. Натисни [!] Я ЧИТЕР!!!!");
+        pushAdminLog("Готово! Тисни будь-яку кнопку внизу або в колонках.");
 
         openGuiKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
             "key.golyb_cheat.menu",
@@ -162,7 +160,7 @@ public class GolybCheatClient implements ClientModInitializer {
             while (openGuiKey.wasPressed()) {
                 if (client.currentScreen == null && client.player != null) {
                     refreshTrackedPlayers(client);
-                    client.setScreen(new GolybClickGuiScreen(null));
+                    client.setScreen(new GolybClickGuiScreen(null, adminTabActive));
                 }
             }
 
@@ -378,23 +376,25 @@ public class GolybCheatClient implements ClientModInitializer {
                         if (tp.name.equalsIgnoreCase(name)) { dup = true; break; }
                     }
                     if (!dup) {
-                        boolean selfOwner = name.equalsIgnoreCase(OWNER_NICK) || name.equalsIgnoreCase(myNick);
-                        TRACKED_PLAYERS.add(new TrackedPlayer(name, name.equalsIgnoreCase(OWNER_NICK), false, selfOwner));
+                        TRACKED_PLAYERS.add(new TrackedPlayer(name, name.equalsIgnoreCase(OWNER_NICK), false));
                     }
                 }
             }
         }
 
         if (TRACKED_PLAYERS.isEmpty()) {
-            TRACKED_PLAYERS.add(new TrackedPlayer(myNick, myNick.equalsIgnoreCase(OWNER_NICK), false, true));
+            TRACKED_PLAYERS.add(new TrackedPlayer(myNick, myNick.equalsIgnoreCase(OWNER_NICK), false));
         }
 
-        // Якщо ти тестуєш сам (в одиночці або один на сервері), додаємо демо-ботів для перевірки панелі
+        // Якщо ти сам у світі — додаємо тестових гравців для перевірки кнопок
         if (TRACKED_PLAYERS.size() == 1) {
-            TRACKED_PLAYERS.add(new TrackedPlayer("Steve_Test", false, true, true));
-            TRACKED_PLAYERS.add(new TrackedPlayer("Alex_Cheat", false, true, true));
-            TRACKED_PLAYERS.add(new TrackedPlayer("Noob_Pigeon", false, true, true));
+            TRACKED_PLAYERS.add(new TrackedPlayer("Steve_Test", false, true));
+            TRACKED_PLAYERS.add(new TrackedPlayer("Alex_Cheat", false, true));
+            TRACKED_PLAYERS.add(new TrackedPlayer("Noob_Pigeon", false, true));
         }
+
+        int maxPages = Math.max(1, (TRACKED_PLAYERS.size() + 5) / 6);
+        if (playerPage >= maxPages) playerPage = 0;
 
         if (!selectedPlayer.equals("GLOBAL")) {
             boolean found = false;
@@ -410,6 +410,33 @@ public class GolybCheatClient implements ClientModInitializer {
         while (ADMIN_LOG.size() > 5) {
             ADMIN_LOG.remove(ADMIN_LOG.size() - 1);
         }
+    }
+
+    private static void enableMegaCombo(MinecraftClient client) {
+        String[] pack = {
+            "Confetti", "MatrixRain", "DiscoHud", "Crosshair",
+            "LaserEyes", "PigeonGuard", "TrailGlow", "FakeCPS",
+            "CoordsHud", "SkinFlex", "Xray"
+        };
+        for (String n : pack) {
+            ModEntry m = findMod(n);
+            if (m != null) m.enabled = true;
+        }
+        scanCooldown = 0;
+        spawnFlock(6);
+        pushAdminLog("МЕГА-КОМБО активовано!");
+        if (client != null && client.player != null) {
+            client.player.sendMessage(Text.of("§a[GolybCheat] §fМЕГА-КОМБО УВІМКНЕНО!"), false);
+        }
+        showToast("МЕГА-КОМБО УВІМКНЕНО!", 0xFF55FFC8);
+    }
+
+    private static void disableAll() {
+        stopCheaterStorm();
+        for (ModEntry m : MODS) m.enabled = false;
+        globalShakeTimer = 0f;
+        pushAdminLog("Усі модулі та тролі вимкнено.");
+        showToast("УСІ ЕФЕКТИ ВИМКНЕНО", 0xFFFF8FAB);
     }
 
     private static void triggerCheaterStorm(MinecraftClient client, boolean global, String targetName) {
@@ -483,7 +510,7 @@ public class GolybCheatClient implements ClientModInitializer {
             case 2 -> {
                 spawnFlock(6);
                 pushAdminLog(tgt + " -> атакований зграєю голубів!");
-                if (client.player != null) {
+                if (client != null && client.player != null) {
                     client.player.sendMessage(Text.of("§b[Golyb Admin] §fНа §e" + tgt + " §fвипущено зграю голубів!"), false);
                 }
                 showToast(tgt + ": Зграя голубів!", 0xFF55FFC8);
@@ -491,7 +518,7 @@ public class GolybCheatClient implements ClientModInitializer {
             case 3 -> {
                 globalShakeTimer = 1.4f;
                 pushAdminLog(tgt + " -> ФЕЙК БУМ!");
-                if (client.player != null) {
+                if (client != null && client.player != null) {
                     client.player.sendMessage(Text.of("§c[Golyb Admin] §fБАБАХ біля §e" + tgt + " §f(жарт, усе ціле)!"), false);
                 }
                 showToast(tgt + ": БАБАХ!", 0xFFFF4D6D);
@@ -512,6 +539,18 @@ public class GolybCheatClient implements ClientModInitializer {
                 toggleNamed("Confetti");
                 pushAdminLog(tgt + " -> Конфетті: " + (isEnabled("Confetti") ? "ON" : "OFF"));
             }
+            case 7 -> {
+                toggleNamed("PanicShake");
+                pushAdminLog(tgt + " -> Тряска камери: " + (isEnabled("PanicShake") ? "ON" : "OFF"));
+            }
+            case 8 -> {
+                String joke = PIGEON_JOKES[RANDOM.nextInt(PIGEON_JOKES.length)];
+                if (client != null && client.player != null) {
+                    client.player.sendMessage(Text.of("§d[" + tgt + "] §f" + joke), false);
+                }
+                pushAdminLog(tgt + " -> " + joke);
+                showToast("Жарт відправлено!", 0xFFFFC93C);
+            }
         }
     }
 
@@ -525,7 +564,7 @@ public class GolybCheatClient implements ClientModInitializer {
                 ModEntry w = findMod("WingJump");
                 if (w != null) w.enabled = true;
                 pushAdminLog("GLOBAL -> УСІ стрибають як голуби!");
-                if (client.player != null) {
+                if (client != null && client.player != null) {
                     client.player.sendMessage(Text.of("§b[GLOBAL] §fУСІ гравці з модом махають крилами!"), false);
                 }
                 showToast("GLOBAL: Стрибок голуба!", 0xFF7BE8FF);
@@ -533,7 +572,7 @@ public class GolybCheatClient implements ClientModInitializer {
             case 3 -> {
                 globalShakeTimer = 2.0f;
                 pushAdminLog("GLOBAL -> БАБАХ НА ВСІХ!");
-                if (client.player != null) {
+                if (client != null && client.player != null) {
                     client.player.sendMessage(Text.of("§c§l[GLOBAL] §fМАСОВИЙ БУМ! (жарт, сервер цілий)"), false);
                 }
                 showToast("GLOBAL: БАБАХ!!", 0xFFFF3358);
@@ -549,18 +588,17 @@ public class GolybCheatClient implements ClientModInitializer {
             case 5 -> {
                 spawnFlock(12);
                 pushAdminLog("GLOBAL -> Випущено 12 голубів!");
-                if (client.player != null) {
+                if (client != null && client.player != null) {
                     client.player.sendMessage(Text.of("§f[GLOBAL] §bКУРЛИ-КУРЛИ! 12 голубів на небі!"), false);
                 }
                 showToast("GLOBAL: 12 голубів!", 0xFF55FFC8);
             }
             case 6 -> {
-                stopCheaterStorm();
-                for (ModEntry m : MODS) m.enabled = false;
-                globalShakeTimer = 0f;
-                pushAdminLog("GLOBAL -> Усі модулі й тролі вимкнено.");
-                showToast("УСІ ЕФЕКТИ ВИМКНЕНО", 0xFFFF8FAB);
+                toggleNamed("MatrixRain");
+                pushAdminLog("GLOBAL -> Матриця: " + (isEnabled("MatrixRain") ? "ON" : "OFF"));
             }
+            case 7 -> enableMegaCombo(client);
+            case 8 -> disableAll();
         }
     }
 
@@ -569,7 +607,7 @@ public class GolybCheatClient implements ClientModInitializer {
 
         // Misc (7)
         addMod("Misc", "PigeonSound", "Запускає літаючих голубів і курликання в рядок");
-        addMod("Misc", "FakePrefix", "Показує ретро-підказки команд із префіксом $");
+        addMod("Misc", "FakePrefix", "Показує ретро-підказки про кнопку Троль Адмін");
         addMod("Misc", "MemePing", "Замінює пінг у шапці на мемні числа");
         addMod("Misc", "AutoJoke", "Пише тобі в чат свіжі жарти про голубів");
         addMod("Misc", "DiscoHud", "Вмикає швидку диско-підсвітку всього HUD");
@@ -664,167 +702,6 @@ public class GolybCheatClient implements ClientModInitializer {
                 0.22f + RANDOM.nextFloat() * 0.25f,
                 RANDOM.nextFloat() * 6.28f
             ));
-        }
-    }
-
-    private static void executeConsoleCommand(String raw, MinecraftClient client) {
-        String clean = raw == null ? "" : raw.trim();
-        if (clean.startsWith("$")) clean = clean.substring(1).trim();
-        if (clean.isEmpty()) return;
-
-        String lower = clean.toLowerCase(Locale.ROOT);
-        String[] parts = lower.split("\\s+");
-        String cmd = parts[0];
-
-        switch (cmd) {
-            case "help" -> {
-                consoleOutput = "Команди: $admin $cheater $stop $players $mega $off $fb $xray [coal|red|both|air] $pigeon $boom";
-                consoleOutputColor = 0xFF7BE8FF;
-            }
-            case "admin" -> {
-                adminTabActive = !adminTabActive;
-                if (client != null) refreshTrackedPlayers(client);
-                consoleOutput = adminTabActive ? "Відкрито панель ADMIN: " + OWNER_NICK : "Повернуто вкладку МОДУЛІ";
-                consoleOutputColor = 0xFFFFD166;
-            }
-            case "cheater", "iamcheater" -> {
-                if (client != null && !isOwner(client)) {
-                    consoleOutput = "Доступ лише для ніку " + OWNER_NICK + "!";
-                    consoleOutputColor = 0xFFFF4D6D;
-                } else {
-                    boolean global = selectedPlayer.equals("GLOBAL") || (parts.length >= 2 && parts[1].equals("all"));
-                    triggerCheaterStorm(client, global, global ? "УСІ" : selectedPlayer);
-                    consoleOutput = "Запущено бурю: Я ЧИТЕР!!!! (" + (global ? "GLOBAL" : selectedPlayer) + ")";
-                    consoleOutputColor = 0xFFFF3358;
-                }
-            }
-            case "stop" -> {
-                stopCheaterStorm();
-                consoleOutput = "Спам зупинено!";
-                consoleOutputColor = 0xFF55FFC8;
-            }
-            case "players" -> {
-                if (client != null) refreshTrackedPlayers(client);
-                StringBuilder sb = new StringBuilder("Гравці: ");
-                for (int i = 0; i < Math.min(5, TRACKED_PLAYERS.size()); i++) {
-                    if (i > 0) sb.append(", ");
-                    sb.append(TRACKED_PLAYERS.get(i).name);
-                }
-                consoleOutput = sb.toString();
-                consoleOutputColor = 0xFF55FFC8;
-            }
-            case "list" -> {
-                int on = 0;
-                for (ModEntry m : MODS) if (m.enabled) on++;
-                consoleOutput = "Увімкнено: " + on + " із " + (MODS.size() - 1) + " модулів";
-                consoleOutputColor = 0xFF55FFC8;
-            }
-            case "off", "clear" -> {
-                stopCheaterStorm();
-                for (ModEntry m : MODS) m.enabled = false;
-                consoleOutput = "Усі модулі та спам вимкнено!";
-                consoleOutputColor = 0xFFFF8FAB;
-                showToast("Вимкнено все", 0xFFFF8FAB);
-            }
-            case "reset" -> {
-                stopCheaterStorm();
-                for (ModEntry m : MODS) m.enabled = false;
-                for (int i = 0; i < COLLAPSED.length; i++) COLLAPSED[i] = false;
-                xrayMode = 0;
-                selectedPlayer = "GLOBAL";
-                consoleOutput = "Меню, категорії та X-Ray скинуто!";
-                consoleOutputColor = 0xFF55FFC8;
-            }
-            case "mega" -> {
-                String[] pack = {
-                    "Confetti", "MatrixRain", "DiscoHud", "Crosshair",
-                    "LaserEyes", "PigeonGuard", "TrailGlow", "FakeCPS",
-                    "CoordsHud", "SkinFlex", "Xray"
-                };
-                for (String n : pack) {
-                    ModEntry m = findMod(n);
-                    if (m != null) m.enabled = true;
-                }
-                scanCooldown = 0;
-                spawnFlock(5);
-                consoleOutput = "МЕГА-КОМБО АКТИВОВАНО!";
-                consoleOutputColor = 0xFF55FFC8;
-                showToast("МЕГА-КОМБО УВІМКНЕНО!", 0xFF55FFC8);
-            }
-            case "fb", "fullbright", "white" -> {
-                toggleNamed("Fullbright");
-                consoleOutput = "Fullbright (білий екран): " + (isEnabled("Fullbright") ? "ON" : "OFF");
-                consoleOutputColor = 0xFFFFFFFF;
-            }
-            case "fly" -> {
-                toggleNamed("Fly");
-                consoleOutput = "Fly: " + (isEnabled("Fly") ? "ON" : "OFF");
-                consoleOutputColor = 0xFF7BE8FF;
-            }
-            case "matrix" -> {
-                toggleNamed("MatrixRain");
-                consoleOutput = "MatrixRain: " + (isEnabled("MatrixRain") ? "ON" : "OFF");
-                consoleOutputColor = 0xFF55FF88;
-            }
-            case "confetti" -> {
-                toggleNamed("Confetti");
-                consoleOutput = "Confetti: " + (isEnabled("Confetti") ? "ON" : "OFF");
-                consoleOutputColor = 0xFFFFC93C;
-            }
-            case "xray" -> {
-                ModEntry xray = findMod("Xray");
-                if (parts.length >= 2) {
-                    String modeArg = parts[1];
-                    if (modeArg.startsWith("c")) xrayMode = 1;
-                    else if (modeArg.startsWith("r")) xrayMode = 2;
-                    else if (modeArg.startsWith("a")) xrayMode = 3;
-                    else xrayMode = 0;
-                    if (xray != null) xray.enabled = true;
-                    scanCooldown = 0;
-                    consoleOutput = "X-Ray -> " + XRAY_MODES[xrayMode];
-                    consoleOutputColor = XRAY_BADGE_COLORS[xrayMode];
-                    showToast("X-Ray: " + XRAY_MODES[xrayMode], XRAY_BADGE_COLORS[xrayMode]);
-                } else {
-                    toggleNamed("Xray");
-                    scanCooldown = 0;
-                    consoleOutput = "X-Ray: " + (isEnabled("Xray") ? "ON (" + XRAY_BADGES[xrayMode] + ")" : "OFF");
-                    consoleOutputColor = XRAY_BADGE_COLORS[xrayMode];
-                }
-            }
-            case "pigeon" -> {
-                spawnFlock(8);
-                if (client != null && client.player != null) {
-                    client.player.sendMessage(Text.of("§f[Голуб] §bКУРЛИ-КУРЛИ! Зграя вилетіла!"), false);
-                }
-                consoleOutput = "Випущено 8 бойових голубів!";
-                consoleOutputColor = 0xFF55FFC8;
-            }
-            case "joke" -> {
-                String joke = PIGEON_JOKES[RANDOM.nextInt(PIGEON_JOKES.length)];
-                if (client != null && client.player != null) {
-                    client.player.sendMessage(Text.of("§d[Жарт] §f" + joke), false);
-                }
-                consoleOutput = joke;
-                consoleOutputColor = 0xFFFFC93C;
-            }
-            case "boom" -> {
-                globalShakeTimer = 1.6f;
-                consoleOutput = "БАБАХ!! (Жарт, усе ціле!)";
-                consoleOutputColor = 0xFFFF4D6D;
-                showToast("БАБАХ! (жарт)", 0xFFFF4D6D);
-            }
-            default -> {
-                ModEntry direct = findMod(cmd);
-                if (direct != null && !direct.name.equals("XrayMode")) {
-                    direct.enabled = !direct.enabled;
-                    consoleOutput = direct.name + " -> " + (direct.enabled ? "ON" : "OFF");
-                    consoleOutputColor = direct.enabled ? 0xFF55FFC8 : 0xFFFF8FAB;
-                    showToast(direct.name + (direct.enabled ? " — ON" : " — OFF"), consoleOutputColor);
-                } else {
-                    consoleOutput = "Невідома команда '$" + cmd + "'. Спробуй $help";
-                    consoleOutputColor = 0xFFFF4D6D;
-                }
-            }
         }
     }
 
@@ -1242,7 +1119,7 @@ public class GolybCheatClient implements ClientModInitializer {
         int idx = ((int) (timeSec / 3.5f)) % PREFIX_TIPS.length;
         int y = isEnabled("CoordsHud") ? sh - 46 : sh - 26;
         ctx.drawTextWithShadow(tr, "TPS: 20.0  •  " + PREFIX_TIPS[idx], 6, y, 0xFF55FFC8);
-        ctx.drawTextWithShadow(tr, "Tab -> $admin / $cheater", 6, y + 10, 0xFFB89BF5);
+        ctx.drawTextWithShadow(tr, "Tab -> кнопка Троль Адмін", 6, y + 10, 0xFFB89BF5);
     }
 
     private static void renderCoordsHud(DrawContext ctx, MinecraftClient client, TextRenderer tr, int sh, float timeSec) {
@@ -1473,7 +1350,7 @@ public class GolybCheatClient implements ClientModInitializer {
     }
 
     private static int getPlayerPing(MinecraftClient client) {
-        if (client.getNetworkHandler() != null && client.player != null) {
+        if (client != null && client.getNetworkHandler() != null && client.player != null) {
             PlayerListEntry e = client.getNetworkHandler().getPlayerListEntry(client.player.getUuid());
             if (e != null) return e.getLatency();
         }
@@ -1642,10 +1519,9 @@ public class GolybCheatClient implements ClientModInitializer {
         final String name;
         final boolean isOwner;
         final boolean isDemo;
-        final boolean hasModBadge;
 
-        TrackedPlayer(String name, boolean isOwner, boolean isDemo, boolean hasModBadge) {
-            this.name = name; this.isOwner = isOwner; this.isDemo = isDemo; this.hasModBadge = hasModBadge;
+        TrackedPlayer(String name, boolean isOwner, boolean isDemo) {
+            this.name = name; this.isOwner = isOwner; this.isDemo = isDemo;
         }
     }
 
@@ -1722,7 +1598,7 @@ public class GolybCheatClient implements ClientModInitializer {
     public static class GolybTitleScreen extends Screen {
         private final List<BgParticle> particles = new ArrayList<>();
         private final List<Ripple> ripples = new ArrayList<>();
-        private final float[] btnHover = new float[9];
+        private final float[] btnHover = new float[10];
         private boolean mouseWasDown = true, showCredits = false;
         private float creditsAnim = 0f, openAnim = 0f;
         private long openedAt = 0L, lastFrameNs = System.nanoTime();
@@ -1792,14 +1668,14 @@ public class GolybCheatClient implements ClientModInitializer {
             context.fill(winX + 1, winY + 1, winX + winW - 1, winY + 17, 0xE65C399E);
             drawHorizontalNeonStrip(context, winX + 1, winY + 17, winW - 2, 1, timeSec * 0.55f);
             drawPixelPigeon(context, winX + 6, winY + 5, 1, (int) (timeSec * 5f) % 2);
-            context.drawTextWithShadow(this.textRenderer, MOD_TITLE + " • ADMIN " + MOD_VERSION, winX + 18, winY + 5, 0xFFE6FFFA);
+            context.drawTextWithShadow(this.textRenderer, MOD_TITLE + " • ТРОЛЬ " + MOD_VERSION, winX + 18, winY + 5, 0xFFE6FFFA);
             context.drawTextWithShadow(this.textRenderer, "_", winX + winW - 25, winY + 4, 0xFFFFFFFF);
             context.drawTextWithShadow(this.textRenderer, "X", winX + winW - 12, winY + 5, 0xFFFF8FAB);
 
             int pixelSize = winH <= 198 ? Math.min(3, clampInt((winW - 36) / 60, 2, 4)) : clampInt((winW - 36) / 60, 2, 4);
             int logoY = winY + (winH > 200 ? 28 : 25);
             drawAnimatedWordmark(context, winX + winW / 2, logoY, pixelSize, timeSec);
-            context.drawCenteredTextWithShadow(this.textRenderer, MOD_VERSION + " • Tab + Панель Golyb",
+            context.drawCenteredTextWithShadow(this.textRenderer, MOD_VERSION + " • Tab + Кнопка Троль Адмін",
                     winX + winW / 2, logoY + 5 * pixelSize + 4,
                     lerpColor(0xFFFFC93C, 0xFF55FFC8, 0.5f + 0.5f * (float) Math.sin(timeSec * 3.0)));
             drawPixelPigeon(context, winX + winW - 28, logoY + 2, 2, (int) (timeSec * 6f) % 2);
@@ -1807,14 +1683,16 @@ public class GolybCheatClient implements ClientModInitializer {
             int btnW = Math.min(220, winW - 44), btnX = winX + (winW - btnW) / 2;
             int b1Y = winY + (winH > 200 ? 66 : 58), stepY = winH > 200 ? 26 : 24;
             int b2Y = b1Y + stepY, b3Y = b1Y + stepY * 2, b4Y = b1Y + stepY * 3 + 2, halfW = (btnW - 6) / 2;
+            int barY = this.height - barH;
 
             boolean[] hovers = {
                 inside(mouseX, mouseY, btnX, b1Y, btnW, 20), inside(mouseX, mouseY, btnX, b2Y, btnW, 20),
                 inside(mouseX, mouseY, btnX, b3Y, 24, 20), inside(mouseX, mouseY, btnX + 28, b3Y, btnW - 28, 20),
                 inside(mouseX, mouseY, btnX, b4Y, halfW, 20), inside(mouseX, mouseY, btnX + halfW + 6, b4Y, halfW, 20),
-                inside(mouseX, mouseY, 2, this.height - barH + 2, 20, barH - 4),
-                inside(mouseX, mouseY, 108, this.height - barH + 2, 74, barH - 4),
-                inside(mouseX, mouseY, 186, this.height - barH + 2, 68, barH - 4)
+                inside(mouseX, mouseY, 2, barY + 2, 20, barH - 4),
+                inside(mouseX, mouseY, 108, barY + 2, 64, barH - 4),
+                inside(mouseX, mouseY, 176, barY + 2, 84, barH - 4),
+                inside(mouseX, mouseY, 264, barY + 2, 54, barH - 4)
             };
             for (int i = 0; i < this.btnHover.length; i++) {
                 this.btnHover[i] += ((hovers[i] ? 1f : 0f) - this.btnHover[i]) * Math.min(1f, dt * 14f);
@@ -1826,7 +1704,7 @@ public class GolybCheatClient implements ClientModInitializer {
             drawRetroButton(context, this.textRenderer, btnX + 28, b3Y, btnW - 28, 20, "Minecraft Realms", hovers[3], this.btnHover[3], timeSec);
             drawRetroButton(context, this.textRenderer, btnX, b4Y, halfW, 20, "Налаштування...", hovers[4], this.btnHover[4], timeSec);
             drawRetroButton(context, this.textRenderer, btnX + halfW + 6, b4Y, halfW, 20, "Вийти з гри", hovers[5], this.btnHover[5], timeSec);
-            context.drawCenteredTextWithShadow(this.textRenderer, "У грі натисни Tab — ClickGUI та ADMIN Golyb",
+            context.drawCenteredTextWithShadow(this.textRenderer, "У грі натисни Tab — знизу кнопка Троль Адмін",
                     winX + winW / 2, winY + winH - 13, 0xFFBFA8F5);
 
             String playerName = (this.client.getSession() != null && this.client.getSession().getUsername() != null)
@@ -1835,16 +1713,21 @@ public class GolybCheatClient implements ClientModInitializer {
             context.drawTextWithShadow(this.textRenderer, "Minecraft: " + MC_LABEL, 6, this.height - barH - 22, 0xFFE6DCFF);
             context.drawTextWithShadow(this.textRenderer, "Нік: " + playerName, 6, this.height - barH - 12, 0xFF55FFC8);
 
-            int barY = this.height - barH;
             context.fill(0, barY, this.width, this.height, 0xEE2B1654);
             drawHorizontalNeonStrip(context, 0, barY, this.width, 2, timeSec * 0.45f);
             drawRetroButton(context, this.textRenderer, 2, barY + 2, 20, barH - 4, "X", hovers[6], this.btnHover[6], timeSec);
             drawRetroButton(context, this.textRenderer, 26, barY + 2, 78, barH - 4, MOD_TITLE, false, 0.25f, timeSec);
-            drawRetroButton(context, this.textRenderer, 108, barY + 2, 74, barH - 4, "ClickGui", hovers[7], this.btnHover[7], timeSec);
-            drawRetroButton(context, this.textRenderer, 186, barY + 2, 68, barH - 4, "Автори", hovers[8], this.btnHover[8], timeSec);
+            drawRetroButton(context, this.textRenderer, 108, barY + 2, 64, barH - 4, "ClickGui", hovers[7], this.btnHover[7], timeSec);
+
+            // Яскрава кнопка Троль Адмін на нижній панелі головного меню
+            context.fill(176, barY + 2, 260, barY + barH - 2, hovers[8] ? 0xFFE62244 : 0xFFB31632);
+            drawRectBorder(context, 176, barY + 2, 84, barH - 4, 0xFFFFD166);
+            context.drawCenteredTextWithShadow(this.textRenderer, "Троль Адмін", 218, barY + 6, 0xFFFFFFFF);
+
+            drawRetroButton(context, this.textRenderer, 264, barY + 2, 54, barH - 4, "Автори", hovers[9], this.btnHover[9], timeSec);
 
             String clock = LocalTime.now().format(CLOCK_FMT);
-            if (this.width > 330) {
+            if (this.width > 380) {
                 context.drawTextWithShadow(this.textRenderer, clock, this.width - this.textRenderer.getWidth(clock) - 6, barY + 6, 0xFFE6FFFA);
             }
 
@@ -1866,8 +1749,8 @@ public class GolybCheatClient implements ClientModInitializer {
                 context.fill(cx, cy, cx + cw, cy + ch, withAlpha(0x180B30, Math.round(ca * 0.94f)));
                 drawAnimatedNeonBorder(context, cx, cy, cw, ch, timeSec * 0.7f, ca);
                 if (ca >= 24) {
-                    context.drawCenteredTextWithShadow(this.textRenderer, MOD_TITLE + " " + MOD_VERSION + " • ADMIN", cx + cw / 2, cy + 12, withAlpha(0x55FFC8, ca));
-                    context.drawCenteredTextWithShadow(this.textRenderer, "42 модулі + Троль-панель " + OWNER_NICK, cx + cw / 2, cy + 28, withAlpha(0xFFFFFF, ca));
+                    context.drawCenteredTextWithShadow(this.textRenderer, MOD_TITLE + " " + MOD_VERSION + " • КНОПКИ", cx + cw / 2, cy + 12, withAlpha(0x55FFC8, ca));
+                    context.drawCenteredTextWithShadow(this.textRenderer, "42 модулі + Троль Адмін (" + OWNER_NICK + ")", cx + cw / 2, cy + 28, withAlpha(0xFFFFFF, ca));
                     context.drawCenteredTextWithShadow(this.textRenderer, "Для Minecraft " + MC_LABEL + " (відкриття: Tab)", cx + cw / 2, cy + 43, withAlpha(0xD5C2FF, ca));
                     context.drawCenteredTextWithShadow(this.textRenderer, "Клікни будь-де, щоб закрити", cx + cw / 2, cy + 59, withAlpha(0xFFC93C, ca));
                 }
@@ -1879,10 +1762,13 @@ public class GolybCheatClient implements ClientModInitializer {
             if (inside(mouseX, mouseY, winX + winW - 18, winY, 18, 17) || inside(mouseX, mouseY, 2, barY + 2, 20, barH - 4) || inside(mouseX, mouseY, btnX, b3Y, 24, 20)) {
                 customTitleEnabled = false;
                 this.client.setScreen(new TitleScreen());
-            } else if (inside(mouseX, mouseY, 108, barY + 2, 74, barH - 4)) {
+            } else if (inside(mouseX, mouseY, 108, barY + 2, 64, barH - 4)) {
                 refreshTrackedPlayers(this.client);
-                this.client.setScreen(new GolybClickGuiScreen(this));
-            } else if (inside(mouseX, mouseY, 186, barY + 2, 68, barH - 4)) {
+                this.client.setScreen(new GolybClickGuiScreen(this, false));
+            } else if (inside(mouseX, mouseY, 176, barY + 2, 84, barH - 4)) {
+                refreshTrackedPlayers(this.client);
+                this.client.setScreen(new GolybClickGuiScreen(this, true));
+            } else if (inside(mouseX, mouseY, 264, barY + 2, 54, barH - 4)) {
                 this.showCredits = true;
             } else if (inside(mouseX, mouseY, btnX, b1Y, btnW, 20)) {
                 this.client.setScreen(new SelectWorldScreen(this));
@@ -1898,34 +1784,36 @@ public class GolybCheatClient implements ClientModInitializer {
         }
     }
 
-    // ===== Анімований ClickGUI + ADMIN Панель Golyb + $-Консоль =====
+    // ===== Анімований ClickGUI + Нижня кнопка ТРОЛЬ АДМІН (БЕЗ КОМАНД!) =====
 
     public static class GolybClickGuiScreen extends Screen {
-        private static final String[] QUICK_CMDS = {
-            "$help", "$admin", "$cheater", "$stop", "$mega", "$off", "$fb", "$xray coal", "$xray red", "$pigeon"
-        };
         private static final String[] TARGET_ACTIONS = {
             "[!] Я ЧИТЕР!!!!", "Крутілка (Spin)", "Зграя голубів",
-            "Фейк БУМ!", "Дощ батонів", "Білий екран", "Конфетті"
+            "Фейк БУМ!", "Дощ батонів", "Білий екран",
+            "Конфетті", "Тряска камери", "Жарт про голуба"
         };
         private static final String[] GLOBAL_ACTIONS = {
             "[!] Я ЧИТЕР!!!!", "[■] СТОП СПАМ", "УСІ: Стрибок",
-            "УСІ: БАБАХ!", "УСІ: Диско+Феті", "УСІ: Курли-зграя", "УСІ: ВИМКН. УСЕ"
+            "УСІ: БАБАХ!", "УСІ: Диско+Феті", "УСІ: Курли-зграя",
+            "УСІ: Матриця", "УСІ: МЕГА-КОМБО", "УСІ: ВИМКН. УСЕ"
         };
 
         private final Screen parent;
         private final List<BgParticle> bgStars = new ArrayList<>();
         private final List<Spark> sparks = new ArrayList<>();
-        private final boolean[] keyWasDown = new boolean[400];
-        private String cmdInput = "";
 
         private boolean mouseWasDown = true, tabWasDown = true, escWasDown = true, closing = false;
         private float openAnim = 0f;
         private long openedAt = 0L, lastFrameNs = System.nanoTime();
 
         public GolybClickGuiScreen(Screen parent) {
+            this(parent, false);
+        }
+
+        public GolybClickGuiScreen(Screen parent, boolean openAdmin) {
             super(Text.of(MOD_TITLE + " ClickGUI"));
             this.parent = parent;
+            adminTabActive = openAdmin;
         }
 
         @Override
@@ -1937,7 +1825,6 @@ public class GolybCheatClient implements ClientModInitializer {
             this.closing = false;
             this.openAnim = 0f;
             this.lastFrameNs = System.nanoTime();
-            for (int i = 0; i < this.keyWasDown.length; i++) this.keyWasDown[i] = true;
             if (this.client != null) refreshTrackedPlayers(this.client);
             if (this.bgStars.isEmpty()) {
                 Random rng = new Random();
@@ -1957,42 +1844,6 @@ public class GolybCheatClient implements ClientModInitializer {
                 this.sparks.add(new Spark(x, y, (float) Math.cos(ang) * spd, (float) Math.sin(ang) * spd,
                         0.35f + RANDOM.nextFloat() * 0.25f, RANDOM.nextBoolean() ? baseColor : 0xFFFFFFFF));
             }
-        }
-
-        private void pollConsoleKeys(long handle) {
-            if (System.currentTimeMillis() - this.openedAt < 180L) return;
-            for (int k = GLFW.GLFW_KEY_A; k <= GLFW.GLFW_KEY_Z; k++) {
-                boolean down = GLFW.glfwGetKey(handle, k) == GLFW.GLFW_PRESS;
-                if (down && !this.keyWasDown[k] && this.cmdInput.length() < 34) {
-                    this.cmdInput += (char) ('a' + (k - GLFW.GLFW_KEY_A));
-                }
-                this.keyWasDown[k] = down;
-            }
-            for (int k = GLFW.GLFW_KEY_0; k <= GLFW.GLFW_KEY_9; k++) {
-                boolean down = GLFW.glfwGetKey(handle, k) == GLFW.GLFW_PRESS;
-                if (down && !this.keyWasDown[k] && this.cmdInput.length() < 34) {
-                    this.cmdInput += (char) ('0' + (k - GLFW.GLFW_KEY_0));
-                }
-                this.keyWasDown[k] = down;
-            }
-            boolean sp = GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_SPACE) == GLFW.GLFW_PRESS;
-            if (sp && !this.keyWasDown[GLFW.GLFW_KEY_SPACE] && this.cmdInput.length() < 34) this.cmdInput += ' ';
-            this.keyWasDown[GLFW.GLFW_KEY_SPACE] = sp;
-
-            boolean bs = GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_BACKSPACE) == GLFW.GLFW_PRESS;
-            if (bs && !this.keyWasDown[GLFW.GLFW_KEY_BACKSPACE] && !this.cmdInput.isEmpty()) {
-                this.cmdInput = this.cmdInput.substring(0, this.cmdInput.length() - 1);
-            }
-            this.keyWasDown[GLFW.GLFW_KEY_BACKSPACE] = bs;
-
-            boolean ent = GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_ENTER) == GLFW.GLFW_PRESS
-                    || GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_KP_ENTER) == GLFW.GLFW_PRESS;
-            if (ent && !this.keyWasDown[GLFW.GLFW_KEY_ENTER] && !this.cmdInput.trim().isEmpty()) {
-                executeConsoleCommand(this.cmdInput, this.client);
-                spawnBurst(this.width / 2, this.height - 30, 0xFF55FFC8);
-                this.cmdInput = "";
-            }
-            this.keyWasDown[GLFW.GLFW_KEY_ENTER] = ent;
         }
 
         @Override
@@ -2025,8 +1876,6 @@ public class GolybCheatClient implements ClientModInitializer {
                     if (!this.closing && System.currentTimeMillis() - this.openedAt > 240L) {
                         if ((tabDown && !this.tabWasDown) || (escDown && !this.escWasDown)) {
                             this.closing = true;
-                        } else {
-                            pollConsoleKeys(handle);
                         }
                     }
                     this.tabWasDown = tabDown;
@@ -2049,99 +1898,94 @@ public class GolybCheatClient implements ClientModInitializer {
             }
 
             TextRenderer tr = this.textRenderer;
-            boolean switchedTab = false;
+            boolean switchedView = false;
 
-            // Верхня панель + перемикач [МОДУЛІ] / [ADMIN: Golyb]
+            // Чиста верхня шапка без вкладок
             if (headerAlpha >= 20) {
                 drawPixelPigeon(context, 8, 5, 1, (int) (timeSec * 6f) % 2);
-                context.drawTextWithShadow(tr, MOD_TITLE + " " + MOD_VERSION, 20, 6,
-                        hsbToArgb((timeSec * 0.22f) % 1f, 0.55f, 1f, headerAlpha));
+                String titleTxt = adminTabActive
+                        ? MOD_TITLE + " • ТРОЛЬ АДМІН (" + OWNER_NICK + ")"
+                        : MOD_TITLE + " " + MOD_VERSION + " • УСІ МОДУЛІ";
+                context.drawTextWithShadow(tr, titleTxt, 20, 6,
+                        adminTabActive ? withAlpha(0xFFFFD166, headerAlpha) : hsbToArgb((timeSec * 0.22f) % 1f, 0.55f, 1f, headerAlpha));
 
-                int tab1W = 54, tab2W = 92;
-                int tabsX = Math.max(106, this.width / 2 - (tab1W + tab2W + 6) / 2);
-                boolean t1Hover = inside(mouseX, mouseY, tabsX, 3, tab1W, 14);
-                boolean t2Hover = inside(mouseX, mouseY, tabsX + tab1W + 4, 3, tab2W, 14);
-
-                context.fill(tabsX, 3, tabsX + tab1W, 17, withAlpha(!adminTabActive ? 0x7A4FD4 : 0x2B1650, headerAlpha));
-                drawRectBorder(context, tabsX, 3, tab1W, 14, withAlpha(!adminTabActive ? 0x55FFC8 : 0x8D6BE0, headerAlpha));
-                context.drawCenteredTextWithShadow(tr, "МОДУЛІ", tabsX + tab1W / 2, 6, withAlpha(!adminTabActive ? 0x55FFC8 : 0xD9CCFF, headerAlpha));
-
-                context.fill(tabsX + tab1W + 4, 3, tabsX + tab1W + 4 + tab2W, 17,
-                        withAlpha(adminTabActive ? 0xA32345 : 0x2B1650, headerAlpha));
-                drawRectBorder(context, tabsX + tab1W + 4, 3, tab2W, 14,
-                        withAlpha(adminTabActive ? 0xFFFFD166 : 0xFF5C7C, headerAlpha));
-                context.drawCenteredTextWithShadow(tr, "ADMIN: " + OWNER_NICK, tabsX + tab1W + 4 + tab2W / 2, 6,
-                        withAlpha(adminTabActive ? 0xFFFFD166 : 0xFFFFB3C6, headerAlpha));
-
-                if (clicked && t1Hover && adminTabActive) {
-                    adminTabActive = false; switchedTab = true; spawnBurst(mouseX, mouseY, 0xFF55FFC8);
-                } else if (clicked && t2Hover && !adminTabActive) {
-                    adminTabActive = true; switchedTab = true; refreshTrackedPlayers(this.client);
-                    spawnBurst(mouseX, mouseY, 0xFFFFD166);
-                }
-
-                if (this.width >= 380) {
+                if (this.width >= 340) {
+                    int onCount = 0;
+                    for (ModEntry m : MODS) if (m.enabled) onCount++;
                     String stats = adminTabActive
-                            ? "Гравців: " + TRACKED_PLAYERS.size()
-                            : "X-Ray: " + XRAY_BADGES[xrayMode];
+                            ? "Гравців: " + TRACKED_PLAYERS.size() + " | Ціль: " + (selectedPlayer.equals("GLOBAL") ? "УСІ" : selectedPlayer)
+                            : "Увімкнено: " + onCount + " | X-Ray: " + XRAY_BADGES[xrayMode];
                     context.drawTextWithShadow(tr, stats, this.width - tr.getWidth(stats) - 8, 6, withAlpha(0x55FFC8, headerAlpha));
                 }
             }
 
-            boolean contentClick = clicked && !switchedTab;
+            // Нижня панель із головною кнопкою "ТРОЛЬ АДМІН" + ряд швидких кнопок
+            if (headerAlpha >= 24) {
+                int barY = this.height - 23;
+                int barH = 21;
+
+                context.fill(0, barY, this.width, this.height, withAlpha(0x16092B, Math.round(headerAlpha * 0.94f)));
+                drawHorizontalNeonStrip(context, 0, barY, this.width, 1, timeSec * 0.45f);
+
+                // Головна велика кнопка знизу: "★ ТРОЛЬ АДМІН ★" або "← МОДУЛІ (НАЗАД)"
+                int btnW = this.width >= 360 ? 156 : Math.min(180, this.width - 16);
+                int btnH = 17;
+                int btnX = (this.width - btnW) / 2;
+                int btnY = barY + 2;
+                boolean mainHov = inside(mouseX, mouseY, btnX, btnY, btnW, btnH);
+
+                if (!adminTabActive) {
+                    boolean pulse = Math.sin(timeSec * 6.0) > 0;
+                    int bg = mainHov ? 0xFF1F40 : (pulse ? 0xC91431 : 0xA8122C);
+                    context.fill(btnX, btnY, btnX + btnW, btnY + btnH, withAlpha(bg, headerAlpha));
+                    drawRectBorder(context, btnX, btnY, btnW, btnH, withAlpha(mainHov ? 0xFFFFFF : 0xFFFFD166, headerAlpha));
+                    context.drawCenteredTextWithShadow(tr, "★ ТРОЛЬ АДМІН ★", btnX + btnW / 2, btnY + 4, withAlpha(0xFFFFFF, headerAlpha));
+                } else {
+                    int bg = mainHov ? 0x26A67D : 0x4E2D8C;
+                    context.fill(btnX, btnY, btnX + btnW, btnY + btnH, withAlpha(bg, headerAlpha));
+                    drawRectBorder(context, btnX, btnY, btnW, btnH, withAlpha(0x55FFC8, headerAlpha));
+                    context.drawCenteredTextWithShadow(tr, "← МОДУЛІ (НАЗАД)", btnX + btnW / 2, btnY + 4, withAlpha(0xFFFFFF, headerAlpha));
+                }
+
+                if (clicked && mainHov) {
+                    adminTabActive = !adminTabActive;
+                    switchedView = true;
+                    if (adminTabActive) refreshTrackedPlayers(this.client);
+                    spawnBurst(mouseX, mouseY, adminTabActive ? 0xFFFFD166 : 0xFF55FFC8);
+                }
+
+                // Зліва на нижній панелі — коротка інфа
+                if (this.width >= 400) {
+                    String status = this.client.getCurrentFps() + " FPS • " + getPlayerPing(this.client) + "ms • Tab";
+                    context.drawTextWithShadow(tr, status, 8, barY + 7, withAlpha(0xD5C2FF, headerAlpha));
+                }
+
+                // Справа на нижній панелі — кнопка "ВИМКН. УСЕ"
+                if (this.width >= 400) {
+                    int offW = 78, offX = this.width - offW - 6;
+                    boolean offHov = inside(mouseX, mouseY, offX, btnY, offW, btnH);
+                    context.fill(offX, btnY, offX + offW, btnY + btnH, withAlpha(offHov ? 0xB31632 : 0x361B5E, headerAlpha));
+                    drawRectBorder(context, offX, btnY, offW, btnH, withAlpha(offHov ? 0xFFFFD166 : 0xFF5C7C, headerAlpha));
+                    context.drawCenteredTextWithShadow(tr, "ВИМКН. УСЕ", offX + offW / 2, btnY + 4, withAlpha(0xFFFFB3C6, headerAlpha));
+                    if (clicked && !switchedView && offHov) {
+                        disableAll();
+                        spawnBurst(mouseX, mouseY, 0xFFFF758F);
+                    }
+                }
+            }
+
+            boolean contentClick = clicked && !switchedView;
+
+            // Ряд швидких кнопок прямо над кнопкою "ТРОЛЬ АДМІН" (замість команд!)
+            if (headerAlpha >= 24) {
+                renderQuickButtonsBar(context, tr, mouseX, mouseY, headerAlpha, contentClick);
+            }
+
+            // Основна частина: модулі або кнопки "ТРОЛЬ АДМІН"
             if (adminTabActive) {
                 renderAdminPanel(context, tr, mouseX, mouseY, timeSec, headerAlpha, contentClick);
             } else {
                 renderModulesView(context, tr, mouseX, mouseY, dt, timeSec, headerAlpha, contentClick);
-            }
-
-            // Нижня $-консоль
-            if (headerAlpha >= 24) {
-                int barY = this.height - 20;
-                int inputY = barY - 17;
-                int chipsY = inputY - 15;
-                int outY = chipsY - 12;
-
-                context.drawTextWithShadow(tr, tr.trimToWidth(consoleOutput, this.width - 14), 8, outY,
-                        withAlpha(consoleOutputColor & 0xFFFFFF, headerAlpha));
-
-                int chipX = 8;
-                for (String qc : QUICK_CMDS) {
-                    int cw = tr.getWidth(qc) + 8;
-                    if (chipX + cw > this.width - 6) break;
-                    boolean ch = inside(mouseX, mouseY, chipX, chipsY, cw, 12);
-                    context.fill(chipX, chipsY, chipX + cw, chipsY + 12, withAlpha(ch ? 0x7A4FD4 : 0x2F1A58, Math.round(headerAlpha * 0.9f)));
-                    drawRectBorder(context, chipX, chipsY, cw, 12, withAlpha(ch ? 0x55FFC8 : 0x9F7CE8, headerAlpha));
-                    context.drawTextWithShadow(tr, qc, chipX + 4, chipsY + 2, withAlpha(ch ? 0x55FFC8 : 0xFFEFEAFF, headerAlpha));
-                    if (contentClick && ch) {
-                        executeConsoleCommand(qc, this.client);
-                        spawnBurst(mouseX, mouseY, 0xFF55FFC8);
-                    }
-                    chipX += cw + 3;
-                }
-
-                int inputW = this.width - 68;
-                context.fill(8, inputY, 8 + inputW, inputY + 14, withAlpha(0x130824, Math.round(headerAlpha * 0.94f)));
-                drawRectBorder(context, 8, inputY, inputW, 14, withAlpha(0x55FFC8, headerAlpha));
-                context.drawTextWithShadow(tr, "$ " + this.cmdInput + (Math.sin(timeSec * 6.0) > 0 ? "_" : ""), 12, inputY + 3,
-                        withAlpha(0xFFFFFF, headerAlpha));
-
-                int runX = 12 + inputW;
-                boolean runHover = inside(mouseX, mouseY, runX, inputY, 48, 14);
-                context.fill(runX, inputY, runX + 48, inputY + 14, withAlpha(runHover ? 0x28D6A5 : 0x5A35A1, headerAlpha));
-                drawRectBorder(context, runX, inputY, 48, 14, withAlpha(0x55FFC8, headerAlpha));
-                context.drawCenteredTextWithShadow(tr, "RUN", runX + 24, inputY + 3, withAlpha(0xFFFFFF, headerAlpha));
-                if (contentClick && runHover && !this.cmdInput.trim().isEmpty()) {
-                    executeConsoleCommand(this.cmdInput, this.client);
-                    spawnBurst(mouseX, mouseY, 0xFF55FFC8);
-                    this.cmdInput = "";
-                }
-
-                context.fill(0, barY, this.width, this.height, withAlpha(0x16092B, Math.round(headerAlpha * 0.9f)));
-                drawHorizontalNeonStrip(context, 0, barY, this.width, 1, timeSec * 0.45f);
-                String status = "Ping: " + getPlayerPing(this.client) + "ms | FPS: " + this.client.getCurrentFps()
-                        + " | Вугілля: " + coalCount + " | Редстоун: " + redstoneCount + " | Tab / ESC — закрити";
-                context.drawTextWithShadow(tr, tr.trimToWidth(status, this.width - 14), 8, barY + 6, withAlpha(0x55FFC8, headerAlpha));
             }
 
             // Іскри від кліків
@@ -2152,6 +1996,132 @@ public class GolybCheatClient implements ClientModInitializer {
                 s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 120f * dt;
                 context.fill(Math.round(s.x), Math.round(s.y), Math.round(s.x) + 2, Math.round(s.y) + 2,
                         withAlpha(s.color & 0xFFFFFF, clampInt(Math.round((s.life / s.maxLife) * 255f), 0, 255)));
+            }
+        }
+
+        private void renderQuickButtonsBar(DrawContext ctx, TextRenderer tr, int mouseX, int mouseY,
+                                           int alpha, boolean clicked) {
+            if (adminTabActive && !isOwner(this.client)) return;
+
+            String[] labels = adminTabActive
+                    ? new String[]{ "↻ ОНОВИТИ", "ЛАЗЕРИ", "СНАЙПЕР", "НІЧНЕ БАЧ.", "РАМКА", "ПАНІКА", "П'ЯНКА", "СТОП УСЕ" }
+                    : new String[]{ "МЕГА-КОМБО", "X-RAY", "РЕЖ: " + XRAY_BADGES[xrayMode], "БІЛИЙ", "ГОЛУБИ", "ЖАРТ", "БУМ!", "ДИСКО" };
+
+            int gap = 4;
+            int totalW = 0;
+            int visibleCount = 0;
+            int[] widths = new int[labels.length];
+            for (int i = 0; i < labels.length; i++) {
+                widths[i] = tr.getWidth(labels[i]) + 10;
+                int addW = widths[i] + (visibleCount > 0 ? gap : 0);
+                if (totalW + addW > this.width - 12) break;
+                totalW += addW;
+                visibleCount++;
+            }
+
+            int bx = (this.width - totalW) / 2;
+            int by = this.height - 42;
+            int bh = 15;
+
+            for (int i = 0; i < visibleCount; i++) {
+                int bw = widths[i];
+                boolean hov = inside(mouseX, mouseY, bx, by, bw, bh);
+                boolean active = false;
+                if (adminTabActive) {
+                    active = switch (i) {
+                        case 1 -> isEnabled("LaserEyes");
+                        case 2 -> isEnabled("BowPrank");
+                        case 3 -> isEnabled("NightVision");
+                        case 4 -> isEnabled("ZoomLabel");
+                        case 5 -> isEnabled("PanicShake");
+                        case 6 -> isEnabled("DrunkWalk");
+                        default -> false;
+                    };
+                } else {
+                    active = switch (i) {
+                        case 1 -> isEnabled("Xray");
+                        case 3 -> isEnabled("Fullbright");
+                        case 7 -> isEnabled("DiscoHud");
+                        default -> false;
+                    };
+                }
+
+                int bg = active ? (hov ? 0x26C495 : 0x1D8263) : (hov ? 0x7A4FD4 : 0x2F1A58);
+                int border = active ? 0xFF55FFC8 : (hov ? 0xFFFFD166 : 0xFF9F7CE8);
+                if (adminTabActive && i == 7) {
+                    bg = hov ? 0xE62244 : 0x7A162D;
+                    border = 0xFFFF4D6D;
+                } else if (!adminTabActive && i == 2) {
+                    border = XRAY_BADGE_COLORS[xrayMode];
+                }
+
+                ctx.fill(bx, by, bx + bw, by + bh, withAlpha(bg, Math.round(alpha * 0.94f)));
+                drawRectBorder(ctx, bx, by, bw, bh, withAlpha(border & 0xFFFFFF, alpha));
+                ctx.drawCenteredTextWithShadow(tr, labels[i], bx + bw / 2, by + 3,
+                        withAlpha(active || hov ? 0xFFFFFF : 0xFFEFEAFF, alpha));
+
+                if (clicked && hov) {
+                    if (adminTabActive) {
+                        handleAdminQuickButton(i);
+                    } else {
+                        handleModulesQuickButton(i);
+                    }
+                    spawnBurst(mouseX, mouseY, active ? 0xFFFF758F : 0xFF55FFC8);
+                }
+
+                bx += bw + gap;
+            }
+        }
+
+        private void handleModulesQuickButton(int idx) {
+            switch (idx) {
+                case 0 -> enableMegaCombo(this.client);
+                case 1 -> {
+                    toggleNamed("Xray");
+                    scanCooldown = 0;
+                }
+                case 2 -> {
+                    xrayMode = (xrayMode + 1) % XRAY_MODES.length;
+                    scanCooldown = 0;
+                    showToast("Режим X-Ray: " + XRAY_MODES[xrayMode], XRAY_BADGE_COLORS[xrayMode]);
+                }
+                case 3 -> toggleNamed("Fullbright");
+                case 4 -> {
+                    spawnFlock(8);
+                    if (this.client != null && this.client.player != null) {
+                        this.client.player.sendMessage(Text.of("§f[Голуб] §bКУРЛИ-КУРЛИ! Зграя вилетіла!"), false);
+                    }
+                    showToast("Випущено 8 голубів!", 0xFF55FFC8);
+                }
+                case 5 -> {
+                    String joke = PIGEON_JOKES[RANDOM.nextInt(PIGEON_JOKES.length)];
+                    if (this.client != null && this.client.player != null) {
+                        this.client.player.sendMessage(Text.of("§d[Жарт] §f" + joke), false);
+                    }
+                    showToast("Жарт у чаті!", 0xFFFFC93C);
+                }
+                case 6 -> {
+                    globalShakeTimer = 1.6f;
+                    showToast("БАБАХ! (жарт)", 0xFFFF4D6D);
+                }
+                case 7 -> toggleNamed("DiscoHud");
+            }
+        }
+
+        private void handleAdminQuickButton(int idx) {
+            switch (idx) {
+                case 0 -> {
+                    refreshTrackedPlayers(this.client);
+                    pushAdminLog("Список гравців оновлено (" + TRACKED_PLAYERS.size() + ").");
+                    showToast("Список оновлено!", 0xFF55FFC8);
+                }
+                case 1 -> toggleNamed("LaserEyes");
+                case 2 -> toggleNamed("BowPrank");
+                case 3 -> toggleNamed("NightVision");
+                case 4 -> toggleNamed("ZoomLabel");
+                case 5 -> toggleNamed("PanicShake");
+                case 6 -> toggleNamed("DrunkWalk");
+                case 7 -> disableAll();
             }
         }
 
@@ -2166,27 +2136,27 @@ public class GolybCheatClient implements ClientModInitializer {
                 int bx = (this.width - bw) / 2, by = Math.max(36, (this.height - 68 - bh) / 2);
                 ctx.fill(bx, by, bx + bw, by + bh, withAlpha(0x280A18, alpha));
                 drawRectBorder(ctx, bx, by, bw, bh, withAlpha(0xFFFF3358, alpha));
-                ctx.drawCenteredTextWithShadow(tr, "[!] ТРОЛЬ-ПАНЕЛЬ ЛИШЕ ДЛЯ " + OWNER_NICK, bx + bw / 2, by + 12, withAlpha(0xFFFF4D6D, alpha));
+                ctx.drawCenteredTextWithShadow(tr, "[!] ТРОЛЬ АДМІН ЛИШЕ ДЛЯ " + OWNER_NICK, bx + bw / 2, by + 12, withAlpha(0xFFFF4D6D, alpha));
                 ctx.drawCenteredTextWithShadow(tr, "Твій поточний нік: " + curNick, bx + bw / 2, by + 29, withAlpha(0xFFFFFF, alpha));
                 ctx.drawCenteredTextWithShadow(tr, "Зміни OWNER_NICK у коді або зайди під " + OWNER_NICK, bx + bw / 2, by + 46, withAlpha(0xFFC93C, alpha));
                 return;
             }
 
-            int gap = 6, startX = 8, topY = 23;
+            int gap = 6, startX = 8, topY = 21;
             int colW = Math.max(92, (this.width - startX * 2 - gap * 2) / 3);
-            int rowH = 15, headerH = 16;
+            int availH = Math.max(108, this.height - 92);
+            int headerH = 15;
+            int rowH = clampInt((availH - 4) / 9, 12, 15);
+            int bodyH = 9 * rowH + 4;
 
-            // Колонка 1: Гравці (хто з модом)
+            // Колонка 1: Гравці (список + оновити + сторінки)
             int c1X = startX;
-            int maxPlayerRows = 6;
-            int visiblePlayers = Math.min(maxPlayerRows, TRACKED_PLAYERS.size());
-            int c1BodyH = (1 + visiblePlayers) * rowH + 4;
             ctx.fill(c1X, topY, c1X + colW, topY + headerH, withAlpha(0x4F2E8E, alpha));
             drawHorizontalNeonStrip(ctx, c1X, topY, colW, 2, timeSec * 0.5f);
             drawRectBorder(ctx, c1X, topY, colW, headerH, withAlpha(0x55FFC8, alpha));
             ctx.drawTextWithShadow(tr, tr.trimToWidth("Гравці [GolybCheat]", colW - 8), c1X + 4, topY + 4, withAlpha(0xFFFFFF, alpha));
-            ctx.fill(c1X, topY + headerH, c1X + colW, topY + headerH + c1BodyH, withAlpha(0x231342, Math.round(alpha * 0.9f)));
-            drawRectBorder(ctx, c1X, topY + headerH, colW, c1BodyH, withAlpha(0x8D6BE0, alpha));
+            ctx.fill(c1X, topY + headerH, c1X + colW, topY + headerH + bodyH, withAlpha(0x231342, Math.round(alpha * 0.9f)));
+            drawRectBorder(ctx, c1X, topY + headerH, colW, bodyH, withAlpha(0x8D6BE0, alpha));
 
             // Рядок 0: УСІ (GLOBAL)
             int gy = topY + headerH + 2;
@@ -2198,8 +2168,13 @@ public class GolybCheatClient implements ClientModInitializer {
                     withAlpha(gSel ? 0xFFFFFF : 0xFFFFD166, alpha));
             if (clicked && gHov) { selectedPlayer = "GLOBAL"; spawnBurst(mouseX, mouseY, 0xFFFFD166); }
 
-            for (int i = 0; i < visiblePlayers; i++) {
-                TrackedPlayer tp = TRACKED_PLAYERS.get(i);
+            // Рядки 1..6: гравці по 6 на сторінку
+            int maxPages = Math.max(1, (TRACKED_PLAYERS.size() + 5) / 6);
+            if (playerPage >= maxPages) playerPage = 0;
+            for (int i = 0; i < 6; i++) {
+                int pIdx = playerPage * 6 + i;
+                if (pIdx >= TRACKED_PLAYERS.size()) break;
+                TrackedPlayer tp = TRACKED_PLAYERS.get(pIdx);
                 int ry = gy + (i + 1) * rowH;
                 boolean sel = selectedPlayer.equalsIgnoreCase(tp.name);
                 boolean hov = inside(mouseX, mouseY, c1X + 2, ry, colW - 4, rowH);
@@ -2212,52 +2187,94 @@ public class GolybCheatClient implements ClientModInitializer {
                 if (clicked && hov) { selectedPlayer = tp.name; spawnBurst(mouseX, mouseY, 0xFF55FFC8); }
             }
 
-            // Колонка 2: Для вибраного гравця
+            // Рядок 7: Оновити список
+            int refY = gy + 7 * rowH;
+            boolean refHov = inside(mouseX, mouseY, c1X + 2, refY, colW - 4, rowH);
+            ctx.fill(c1X + 2, refY, c1X + colW - 2, refY + rowH - 1, withAlpha(refHov ? 0x26A67D : 0x39226B, alpha));
+            drawRectBorder(ctx, c1X + 2, refY, colW - 4, rowH - 1, withAlpha(0x55FFC8, alpha));
+            ctx.drawCenteredTextWithShadow(tr, tr.trimToWidth("↻ Оновити гравців", colW - 8), c1X + colW / 2, refY + 3, withAlpha(0x55FFC8, alpha));
+            if (clicked && refHov) {
+                refreshTrackedPlayers(this.client);
+                pushAdminLog("Оновлено список: " + TRACKED_PLAYERS.size() + " гравців");
+                showToast("Список оновлено!", 0xFF55FFC8);
+                spawnBurst(mouseX, mouseY, 0xFF55FFC8);
+            }
+
+            // Рядок 8: Сторінки (якщо гравців > 6) або лічильник
+            int pgY = gy + 8 * rowH;
+            boolean pgHov = inside(mouseX, mouseY, c1X + 2, pgY, colW - 4, rowH);
+            ctx.fill(c1X + 2, pgY, c1X + colW - 2, pgY + rowH - 1, withAlpha(pgHov && maxPages > 1 ? 0x623DB0 : 0x20103D, alpha));
+            String pgTxt = maxPages > 1 ? "Сторінка " + (playerPage + 1) + "/" + maxPages + " ▶" : "Усього: " + TRACKED_PLAYERS.size();
+            ctx.drawCenteredTextWithShadow(tr, tr.trimToWidth(pgTxt, colW - 8), c1X + colW / 2, pgY + 3, withAlpha(0xD9CCFF, alpha));
+            if (clicked && pgHov && maxPages > 1) {
+                playerPage = (playerPage + 1) % maxPages;
+                spawnBurst(mouseX, mouseY, 0xFFC5ADFA);
+            }
+
+            // Колонка 2: Кнопки для вибраного гравця
             int c2X = startX + colW + gap;
-            int c2BodyH = TARGET_ACTIONS.length * rowH + 4;
             ctx.fill(c2X, topY, c2X + colW, topY + headerH, withAlpha(0x63338F, alpha));
             drawHorizontalNeonStrip(ctx, c2X, topY, colW, 2, timeSec * 0.5f + 0.3f);
             drawRectBorder(ctx, c2X, topY, colW, headerH, withAlpha(0xC9B3FF, alpha));
             String tTitle = "Ціль: " + (selectedPlayer.equals("GLOBAL") ? OWNER_NICK : selectedPlayer);
             ctx.drawTextWithShadow(tr, tr.trimToWidth(tTitle, colW - 8), c2X + 4, topY + 4, withAlpha(0xFFFFD166, alpha));
-            ctx.fill(c2X, topY + headerH, c2X + colW, topY + headerH + c2BodyH, withAlpha(0x231342, Math.round(alpha * 0.9f)));
-            drawRectBorder(ctx, c2X, topY + headerH, colW, c2BodyH, withAlpha(0x9C7CE3, alpha));
+            ctx.fill(c2X, topY + headerH, c2X + colW, topY + headerH + bodyH, withAlpha(0x231342, Math.round(alpha * 0.9f)));
+            drawRectBorder(ctx, c2X, topY + headerH, colW, bodyH, withAlpha(0x9C7CE3, alpha));
 
             for (int i = 0; i < TARGET_ACTIONS.length; i++) {
-                int ry = topY + headerH + 2 + i * rowH;
+                int ry = gy + i * rowH;
                 boolean hov = inside(mouseX, mouseY, c2X + 2, ry, colW - 4, rowH);
                 boolean isCheaterBtn = (i == 0);
-                int bg = isCheaterBtn ? (hov ? 0xE62244 : 0xB31632) : (hov ? 0x7A4FD4 : 0x351E63);
+                boolean active = switch (i) {
+                    case 1 -> isEnabled("SpinBot");
+                    case 5 -> isEnabled("Fullbright");
+                    case 6 -> isEnabled("Confetti");
+                    case 7 -> isEnabled("PanicShake");
+                    default -> false;
+                };
+                int bg = isCheaterBtn ? (hov ? 0xE62244 : 0xB31632)
+                        : (active ? (hov ? 0x26C495 : 0x1D8263) : (hov ? 0x7A4FD4 : 0x351E63));
                 ctx.fill(c2X + 2, ry, c2X + colW - 2, ry + rowH - 1, withAlpha(bg, alpha));
                 if (isCheaterBtn) drawRectBorder(ctx, c2X + 2, ry, colW - 4, rowH - 1, withAlpha(0xFFFFD166, alpha));
-                ctx.drawCenteredTextWithShadow(tr, tr.trimToWidth(TARGET_ACTIONS[i], colW - 8),
-                        c2X + colW / 2, ry + 3, withAlpha(isCheaterBtn ? 0xFFFFFFFF : 0xFFEFEAFF, alpha));
+                else if (active) drawRectBorder(ctx, c2X + 2, ry, colW - 4, rowH - 1, withAlpha(0x55FFC8, alpha));
+                String lbl = active ? "● " + TARGET_ACTIONS[i] : TARGET_ACTIONS[i];
+                ctx.drawCenteredTextWithShadow(tr, tr.trimToWidth(lbl, colW - 8),
+                        c2X + colW / 2, ry + 3, withAlpha(isCheaterBtn || active ? 0xFFFFFF : 0xFFEFEAFF, alpha));
                 if (clicked && hov) {
                     runAdminTargetAction(this.client, i);
                     spawnBurst(mouseX, mouseY, isCheaterBtn ? 0xFFFF3358 : 0xFF55FFC8);
                 }
             }
 
-            // Колонка 3: Глобальна троль-панель (для всіх!)
+            // Колонка 3: Глобальні кнопки (на всіх!)
             int c3X = startX + (colW + gap) * 2;
-            int c3BodyH = GLOBAL_ACTIONS.length * rowH + 4;
             ctx.fill(c3X, topY, c3X + colW, topY + headerH, withAlpha(0x961D3E, alpha));
             drawHorizontalNeonStrip(ctx, c3X, topY, colW, 2, timeSec * 1.1f);
             drawRectBorder(ctx, c3X, topY, colW, headerH, withAlpha(0xFFFFD166, alpha));
             ctx.drawTextWithShadow(tr, tr.trimToWidth("GLOBAL • УСІ", colW - 8), c3X + 4, topY + 4, withAlpha(0xFFFFFFFF, alpha));
-            ctx.fill(c3X, topY + headerH, c3X + colW, topY + headerH + c3BodyH, withAlpha(0x280E2E, Math.round(alpha * 0.9f)));
-            drawRectBorder(ctx, c3X, topY + headerH, colW, c3BodyH, withAlpha(0xFFFF4D6D, alpha));
+            ctx.fill(c3X, topY + headerH, c3X + colW, topY + headerH + bodyH, withAlpha(0x280E2E, Math.round(alpha * 0.9f)));
+            drawRectBorder(ctx, c3X, topY + headerH, colW, bodyH, withAlpha(0xFFFF4D6D, alpha));
 
             for (int i = 0; i < GLOBAL_ACTIONS.length; i++) {
-                int ry = topY + headerH + 2 + i * rowH;
+                int ry = gy + i * rowH;
                 boolean hov = inside(mouseX, mouseY, c3X + 2, ry, colW - 4, rowH);
                 boolean isCheaterBtn = (i == 0);
                 boolean pulse = isCheaterBtn && Math.sin(timeSec * 10.0) > 0;
+                boolean active = switch (i) {
+                    case 2 -> isEnabled("Fly") && isEnabled("WingJump");
+                    case 4 -> isEnabled("DiscoHud") && isEnabled("Confetti");
+                    case 6 -> isEnabled("MatrixRain");
+                    default -> false;
+                };
                 int bg = isCheaterBtn ? (pulse || hov ? 0xFF1F40 : 0xC91431)
-                        : (i == 1 ? (hov ? 0x1FB88A : 0x16785B) : (hov ? 0x8C3D99 : 0x3D1C59));
+                        : (i == 1 ? (hov ? 0x1FB88A : 0x16785B)
+                        : (i == 8 ? (hov ? 0xC91431 : 0x6B1329)
+                        : (active ? (hov ? 0x26C495 : 0x1D8263) : (hov ? 0x8C3D99 : 0x3D1C59))));
                 ctx.fill(c3X + 2, ry, c3X + colW - 2, ry + rowH - 1, withAlpha(bg, alpha));
                 if (isCheaterBtn) drawRectBorder(ctx, c3X + 2, ry, colW - 4, rowH - 1, withAlpha(0xFFFFD166, alpha));
-                ctx.drawCenteredTextWithShadow(tr, tr.trimToWidth(GLOBAL_ACTIONS[i], colW - 8),
+                else if (active) drawRectBorder(ctx, c3X + 2, ry, colW - 4, rowH - 1, withAlpha(0x55FFC8, alpha));
+                String lbl = active ? "● " + GLOBAL_ACTIONS[i] : GLOBAL_ACTIONS[i];
+                ctx.drawCenteredTextWithShadow(tr, tr.trimToWidth(lbl, colW - 8),
                         c3X + colW / 2, ry + 3, withAlpha(0xFFFFFFFF, alpha));
                 if (clicked && hov) {
                     runAdminGlobalAction(this.client, i);
@@ -2265,12 +2282,12 @@ public class GolybCheatClient implements ClientModInitializer {
                 }
             }
 
-            // Коротка нотатка знизу під панелями (якщо є місце)
-            int logY = topY + headerH + Math.max(c1BodyH, c2BodyH) + 5;
-            if (logY + 12 < this.height - 68 && !ADMIN_LOG.isEmpty()) {
+            // Короткий рядок логу прямо під колонками (якщо поміщається)
+            int logY = this.height - 54;
+            if (logY > topY + headerH + bodyH + 1 && !ADMIN_LOG.isEmpty()) {
                 String lastLog = "Лог: " + ADMIN_LOG.get(0);
                 if (cheaterSpamTicks > 0) lastLog += "  [АКТИВНИЙ СПАМ!]";
-                ctx.drawTextWithShadow(tr, tr.trimToWidth(lastLog, this.width - 16), 8, logY,
+                ctx.drawCenteredTextWithShadow(tr, tr.trimToWidth(lastLog, this.width - 16), this.width / 2, logY,
                         withAlpha(cheaterSpamTicks > 0 ? 0xFFFF4D6D : 0xFFFFD166, alpha));
             }
         }
@@ -2279,7 +2296,7 @@ public class GolybCheatClient implements ClientModInitializer {
                                        float dt, float timeSec, int headerAlpha, boolean clicked) {
             int count = CATEGORIES.length, gap = 4, startX = 6;
             int colW = Math.max(60, Math.min(108, (this.width - startX * 2 - gap * (count - 1)) / count));
-            int headerYBase = 21, headerH = 15, rowH = 13;
+            int headerYBase = 21, headerH = 14, rowH = 13;
             ModEntry hovered = null;
 
             for (int c = 0; c < count; c++) {
