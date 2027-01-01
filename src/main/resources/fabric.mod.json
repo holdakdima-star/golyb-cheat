@@ -2,12 +2,11 @@
   "schemaVersion": 1,
   "id": "golyb_cheat",
   "version": "1.0.0",
-  "name": "Golyb Cheat (не чит)",
-  "description": "Виглядає як чит, але все працює не так!",
+  "name": "Golyb Cheat",
+  "description": "Golyb Troll Admin Panel для Fabric 1.21.11",
   "authors": [
-    "golyb_mivina"
+    "golyb"
   ],
-  "license": "MIT",
   "environment": "client",
   "entrypoints": {
     "client": [
