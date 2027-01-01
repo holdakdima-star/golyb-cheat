@@ -3,15 +3,11 @@
   "id": "golyb_cheat",
   "version": "1.0.0",
   "name": "Golyb Cheat",
-  "description": "Golyb Troll Admin Panel для Fabric 1.21.11",
-  "authors": [
-    "golyb"
-  ],
+  "description": "Golyb Troll Admin Panel",
+  "authors": ["golyb"],
   "environment": "client",
   "entrypoints": {
-    "client": [
-      "com.golyb.cheat.GolybCheatClient"
-    ]
+    "client": ["com.golyb.cheat.GolybCheatClient"]
   },
   "depends": {
     "fabricloader": ">=0.16.0",
